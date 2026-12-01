@@ -35,7 +35,7 @@ type ContactClickBody = CommonBody & {
   target?: unknown;
 };
 
-type Contact = "phone" | "telegram" | "max";
+type Contact = "phone" | "telegram" | "vk" | "max";
 
 type Activity = {
   ip: string | null;
@@ -49,7 +49,7 @@ function safeText(value: unknown, maxLength: number): string | null {
 }
 
 function safeContact(value: unknown): Contact | null {
-  if (value === "phone" || value === "telegram" || value === "max") {
+  if (value === "phone" || value === "telegram" || value === "vk" || value === "max") {
     return value;
   }
 

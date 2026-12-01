@@ -169,6 +169,13 @@ export default function App() {
             external
           />
           <ContactCard
+            contact="vk"
+            value={siteConfig.vk.display}
+            href={siteConfig.vk.href}
+            icon={<span className="contact-icon-wordmark">VK</span>}
+            external
+          />
+          <ContactCard
             contact="max"
             value={siteConfig.max.display}
             href={siteConfig.max.href}

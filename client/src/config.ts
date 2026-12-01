@@ -1,4 +1,9 @@
-export const contactLabels = { phone: "Телефон", telegram: "Telegram", max: "MAX" } as const;
+export const contactLabels = {
+  phone: "Телефон",
+  telegram: "Telegram",
+  vk: "ВКонтакте",
+  max: "MAX"
+} as const;
 export type ContactType = keyof typeof contactLabels;
 
 export const siteConfig = {
@@ -7,12 +12,16 @@ export const siteConfig = {
   description:
     "Фотографии, цветная печать и небольшие тиражи. Напишите или позвоните — ответим по стоимости и срокам.",
   phone: {
-    display: "+7 910 078-12-17",
-    href: "tel:+79100781217"
+    display: "+7 904 227-14-82",
+    href: "tel:+79042271482"
   },
   telegram: {
-    display: "Дмитрий",
-    href: "https://t.me/JimHoleInOne"
+    display: "@litera_print",
+    href: "https://t.me/litera_print"
+  },
+  vk: {
+    display: "vk.ru/litera_print",
+    href: "https://vk.ru/litera_print"
   },
   max: {
     display: "Дмитрий",
