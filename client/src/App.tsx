@@ -133,8 +133,8 @@ export default function App() {
       <section className="hero" aria-labelledby="page-title">
         <div className="brand-row">
           <a className="brand" href="/" aria-label={`${siteConfig.brand} — на главную`}>
-            <img className="brand-mark" src="/litera-icon.png" alt="" width={44} height={44} />
-            {siteConfig.brand}
+            <img className="brand-mark" src="/litera-icon.png" alt="" width={54} height={54} />
+            <span>{siteConfig.brand.slice(1)}</span>
           </a>
           <button className="status" type="button" aria-haspopup="dialog" onClick={() => setActivityOpen(true)}>
             <span className="status-dot" aria-hidden="true" />
@@ -144,7 +144,7 @@ export default function App() {
 
         <div className="hero-intro">
           <div className="hero-copy">
-            <p className="kicker">Типография рядом</p>
+            <p className="kicker">С любовью к бумаге и деталям</p>
             <h1 id="page-title">{siteConfig.title}</h1>
             <p className="lead">{siteConfig.description}</p>
           </div>
@@ -182,11 +182,6 @@ export default function App() {
             external
           />
         </div>
-
-        <footer>
-          <span>© {new Date().getFullYear()} {siteConfig.brand}</span>
-          <span>Печать без лишней переписки</span>
-        </footer>
       </section>
       {activityOpen && <ActivityDialog onClose={() => setActivityOpen(false)} />}
     </main>

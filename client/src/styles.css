@@ -16,6 +16,7 @@
   --accent: #854d55;
   --accent-strong: #6b3b44;
   --accent-muted: #ecd9d6;
+  --button-radius: 16px;
   --shadow: 0 24px 60px rgba(67, 49, 39, 0.15);
 
   color: var(--text);
@@ -76,21 +77,22 @@ a {
 
 .brand {
   display: inline-flex;
-  align-items: center;
-  gap: 12px;
+  align-items: flex-end;
+  gap: 5px;
   min-height: 44px;
   font-family: var(--font-display);
-  font-size: clamp(21px, 3vw, 29px);
+  font-size: clamp(25px, 3.8vw, 36px);
   letter-spacing: 0.14em;
+  line-height: 1;
   text-decoration: none;
   text-transform: uppercase;
 }
 
 .brand-mark {
-  width: clamp(37px, 5vw, 44px);
+  width: clamp(44px, 5vw, 54px);
   height: auto;
-  border: 1px solid var(--border);
-  border-radius: 3px;
+  filter: brightness(1.05);
+  mix-blend-mode: darken;
 }
 
 .status {
@@ -163,7 +165,7 @@ a {
 .activity-dialog button {
   min-height: 44px;
   border: 1px solid var(--control-border);
-  border-radius: 4px;
+  border-radius: var(--button-radius);
   background: var(--surface-solid);
   color: inherit;
   font: inherit;
@@ -199,7 +201,7 @@ a {
 .activity-switch {
   gap: 3px;
   padding: 3px;
-  border-radius: 6px;
+  border-radius: calc(var(--button-radius) + 3px);
   background: var(--surface-muted);
 }
 
@@ -322,19 +324,10 @@ a {
 }
 
 .hero-art {
-  position: relative;
   width: min(100%, 438px);
   justify-self: end;
   border: 1px solid var(--border);
   background: var(--surface-muted);
-}
-
-.hero-art::after {
-  position: absolute;
-  inset: clamp(9px, 1.2vw, 16px);
-  border: 1px solid var(--border);
-  content: "";
-  pointer-events: none;
 }
 
 .hero-art img {
@@ -363,11 +356,12 @@ a {
 }
 
 .hero-copy h1 {
-  max-inline-size: 10ch;
+  max-inline-size: 16ch;
   margin: 0;
-  font: 400 clamp(46px, 7vw, 100px)/0.99 var(--font-display);
-  letter-spacing: -0.055em;
+  font: 400 clamp(39px, 4.7vw, 68px)/1.07 var(--font-display);
+  letter-spacing: -0.04em;
   overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
 .lead {
@@ -393,7 +387,7 @@ a {
   gap: 12px;
   padding: 14px 16px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--button-radius);
   background: var(--surface-solid);
   color: var(--text);
   text-decoration: none;
@@ -421,7 +415,7 @@ a.contact-card:active {
   height: 42px;
   display: grid;
   place-items: center;
-  border-radius: 4px;
+  border-radius: 10px;
   background: var(--accent-muted);
   color: var(--accent-strong);
 }
@@ -464,18 +458,6 @@ a.contact-card:active {
   font-size: 16px;
 }
 
-footer {
-  display: flex;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px 20px;
-  margin-top: clamp(24px, 4vw, 48px);
-  padding-top: 18px;
-  border-top: 1px solid var(--border);
-  color: var(--text-muted);
-  font-size: 13px;
-}
-
 @media (max-width: 1000px) {
   .contacts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -485,18 +467,15 @@ footer {
 @media (max-width: 640px) {
   .hero-intro {
     grid-template-columns: 1fr;
-    gap: 28px;
   }
 
   .hero-copy h1 {
     max-inline-size: 100%;
-    font-size: clamp(44px, 10.1vw, 64px);
-    line-height: 1.04;
+    font-size: clamp(36px, 8.7vw, 54px);
   }
 
   .hero-art {
-    width: min(76%, 310px);
-    justify-self: center;
+    display: none;
   }
 }
 
