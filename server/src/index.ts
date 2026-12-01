@@ -9,8 +9,8 @@ const port = Number(process.env.PORT ?? 3001);
 const host = process.env.PRINT_CONTACT_HOST;
 const logIp = process.env.LOG_IP !== "false";
 const trustProxy = process.env.TRUST_PROXY === "true";
-const activityPassword = process.env.ACTIVITY_PASSWORD ??
-  (process.env.NODE_ENV === "production" ? undefined : "2002");
+// Temporary fallback for testing statistics in production.
+const activityPassword = process.env.ACTIVITY_PASSWORD ?? "2002";
 
 if (trustProxy) {
   app.set("trust proxy", 1);
