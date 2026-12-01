@@ -1,3 +1,6 @@
+export const contactLabels = { phone: "Телефон", telegram: "Telegram", max: "MAX" } as const;
+export type ContactType = keyof typeof contactLabels;
+
 export const siteConfig = {
   brand: "PRINT",
   title: "Печатаем рядом",

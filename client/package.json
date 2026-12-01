@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "concurrently \"tsx watch server/index.ts\" \"vite\"",
+    "dev": "concurrently --kill-others --names server,client \"npm --prefix ../server run dev\" \"vite --host 127.0.0.1\"",
     "build": "tsc -p tsconfig.app.json && vite build",
     "start": "node server-dist/index.js"
   },

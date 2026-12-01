@@ -1,13 +1,11 @@
-import { useEffect, type ReactNode } from "react";
-import { siteConfig } from "./config";
+import { useEffect, useState, type ReactNode } from "react";
+import ActivityDialog from "./ActivityDialog";
+import { contactLabels, siteConfig, type ContactType } from "./config";
 
 let visitLogged = false;
 
-type ContactType = "phone" | "telegram" | "max";
-
 type ContactProps = {
   contact: ContactType;
-  eyebrow: string;
   value: string;
   href: string;
   icon: ReactNode;
@@ -47,7 +45,6 @@ function sendContactClick(contact: ContactType, href: string) {
 
 function ContactCard({
   contact,
-  eyebrow,
   value,
   href,
   icon,
@@ -61,7 +58,7 @@ function ContactCard({
         {icon}
       </span>
       <span className="contact-copy">
-        <span className="contact-label">{eyebrow}</span>
+        <span className="contact-label">{contactLabels[contact]}</span>
         <span className="contact-value">
           {enabled ? value : "Добавьте ссылку в config.ts"}
         </span>
@@ -116,6 +113,8 @@ function MaxIcon() {
 }
 
 export default function App() {
+  const [activityOpen, setActivityOpen] = useState(false);
+
   useEffect(() => {
     if (visitLogged) return;
     visitLogged = true;
@@ -143,10 +142,10 @@ export default function App() {
             <span className="brand-mark" />
             {siteConfig.brand}
           </a>
-          <span className="status">
-            <span className="status-dot" />
+          <button className="status" type="button" aria-haspopup="dialog" onClick={() => setActivityOpen(true)}>
+            <span className="status-dot" aria-hidden="true" />
             На связи
-          </span>
+          </button>
         </div>
 
         <div className="hero-copy">
@@ -158,14 +157,12 @@ export default function App() {
         <div className="contacts" aria-label="Контакты типографии">
           <ContactCard
             contact="phone"
-            eyebrow="Телефон"
             value={siteConfig.phone.display}
             href={siteConfig.phone.href}
             icon={<PhoneIcon />}
           />
           <ContactCard
             contact="telegram"
-            eyebrow="Telegram"
             value={siteConfig.telegram.display}
             href={siteConfig.telegram.href}
             icon={<TelegramIcon />}
@@ -173,7 +170,6 @@ export default function App() {
           />
           <ContactCard
             contact="max"
-            eyebrow="MAX"
             value={siteConfig.max.display}
             href={siteConfig.max.href}
             icon={<MaxIcon />}
@@ -186,6 +182,7 @@ export default function App() {
           <span>Печать без лишней переписки</span>
         </footer>
       </section>
+      {activityOpen && <ActivityDialog onClose={() => setActivityOpen(false)} />}
     </main>
   );
 }

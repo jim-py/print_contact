@@ -6,7 +6,10 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      "/api": "http://localhost:3001"
+      "/api": {
+        target: `http://127.0.0.1:${process.env.PORT ?? "3001"}`,
+        rewrite: (path) => path.replace(/^\/api(?=\/|$)/, "")
+      }
     }
   }
 });
