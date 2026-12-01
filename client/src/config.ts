@@ -7,7 +7,7 @@ export const contactLabels = {
 export type ContactType = keyof typeof contactLabels;
 
 export const siteConfig = {
-  brand: "PRINT",
+  brand: "Литера",
   title: "Печатаем рядом",
   description:
     "Фотографии, цветная печать и небольшие тиражи. Напишите или позвоните — ответим по стоимости и срокам.",

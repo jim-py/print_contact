@@ -106,12 +106,6 @@ function TelegramIcon() {
   );
 }
 
-function MaxIcon() {
-  return (
-    <img src="https://maxicons.ru/icons/Max_logo.svg" alt="MAX" width={16} height={16} />
-  );
-}
-
 export default function App() {
   const [activityOpen, setActivityOpen] = useState(false);
 
@@ -138,8 +132,8 @@ export default function App() {
     <main className="page-shell">
       <section className="hero" aria-labelledby="page-title">
         <div className="brand-row">
-          <a className="brand" href="/" aria-label="PRINT — на главную">
-            <span className="brand-mark" />
+          <a className="brand" href="/" aria-label={`${siteConfig.brand} — на главную`}>
+            <img className="brand-mark" src="/litera-icon.png" alt="" width={44} height={44} />
             {siteConfig.brand}
           </a>
           <button className="status" type="button" aria-haspopup="dialog" onClick={() => setActivityOpen(true)}>
@@ -148,10 +142,15 @@ export default function App() {
           </button>
         </div>
 
-        <div className="hero-copy">
-          <p className="kicker">Типография рядом</p>
-          <h1 id="page-title">{siteConfig.title}</h1>
-          <p className="lead">{siteConfig.description}</p>
+        <div className="hero-intro">
+          <div className="hero-copy">
+            <p className="kicker">Типография рядом</p>
+            <h1 id="page-title">{siteConfig.title}</h1>
+            <p className="lead">{siteConfig.description}</p>
+          </div>
+          <div className="hero-art" aria-hidden="true">
+            <img src="/litera-monogram.webp" alt="" width={720} height={720} />
+          </div>
         </div>
 
         <div className="contacts" aria-label="Контакты типографии">
@@ -179,7 +178,7 @@ export default function App() {
             contact="max"
             value={siteConfig.max.display}
             href={siteConfig.max.href}
-            icon={<MaxIcon />}
+            icon={<span className="contact-icon-wordmark">MAX</span>}
             external
           />
         </div>
