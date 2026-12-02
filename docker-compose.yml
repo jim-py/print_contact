@@ -1,6 +1,19 @@
-version: "3.9"
-
 services:
+  postgres:
+    image: postgres:17-alpine
+    restart: always
+    environment:
+      POSTGRES_USER: print_contact
+      POSTGRES_DB: print_contact
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "print_contact", "-d", "print_contact"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
   server:
     build:
       context: ./server
@@ -8,10 +21,18 @@ services:
     container_name: app-server
     restart: always
     ports:
-      - "3001:3001"
+      - "127.0.0.1:3001:3001"
     environment:
-      - NODE_ENV=production
-      - ACTIVITY_PASSWORD
+      NODE_ENV: production
+      TRUST_PROXY: "true"
+      ADMIN_KEY: ${ADMIN_KEY:-}
+      PGHOST: postgres
+      PGUSER: print_contact
+      PGDATABASE: print_contact
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    depends_on:
+      postgres:
+        condition: service_healthy
     volumes:
       - activity-logs:/app/logs
 
@@ -28,3 +49,4 @@ services:
 
 volumes:
   activity-logs:
+  postgres-data:

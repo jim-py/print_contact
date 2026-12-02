@@ -1,0 +1,105 @@
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import pg, { type PoolClient } from "pg";
+
+export const pool = new pg.Pool({ connectionTimeoutMillis: 5000 });
+pool.on("error", (error) => console.error("PostgreSQL connection error:", error));
+
+type VisitFields = {
+  ip?: unknown;
+  path?: unknown;
+  referrer?: unknown;
+  userAgent?: unknown;
+};
+
+function text(value: unknown, limit: number) {
+  if (typeof value !== "string") return null;
+  return Buffer.from(value.replaceAll("\0", "").slice(0, limit), "utf8").toString("utf8");
+}
+
+function pageUrl(value: unknown, limit: number) {
+  // Keep the access key out of the database, including in imported URLs.
+  return text(typeof value === "string" ? value.replace(/([?&])key=[^&#]*/gi, "$1key=[redacted]") : null, limit);
+}
+
+export function visitFields(input: VisitFields) {
+  return {
+    ip: text(input.ip, 100),
+    path: pageUrl(input.path, 500),
+    referrer: pageUrl(input.referrer, 1000),
+    user_agent: text(input.userAgent, 1000)
+  };
+}
+
+function parseVisit(line: string) {
+  let entry: (VisitFields & { event?: unknown; timestamp?: unknown }) | null;
+  try {
+    entry = JSON.parse(line);
+  } catch {
+    return null;
+  }
+  if (entry?.event !== "visit" || typeof entry.timestamp !== "string") {
+    return null;
+  }
+  const timestamp = new Date(entry.timestamp);
+  if (!Number.isFinite(timestamp.getTime()) || timestamp.getUTCFullYear() < 1 || timestamp.getUTCFullYear() > 9999) {
+    return null;
+  }
+  return {
+    ...visitFields(entry),
+    visited_at: timestamp.toISOString(),
+    legacy_key: createHash("sha256").update(line).digest("hex")
+  };
+}
+
+async function importVisits(client: PoolClient, filename: string) {
+  const log = await readFile(filename, "utf8").catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return "";
+    throw error;
+  });
+  const lines = log.split(/\r?\n/);
+  for (let offset = 0; offset < lines.length; offset += 500) {
+    const batch = lines.slice(offset, offset + 500).map(parseVisit).filter((entry) => entry !== null);
+    if (batch.length) {
+      await client.query(
+        `INSERT INTO visits (visited_at, ip, path, referrer, user_agent, legacy_key)
+         SELECT visited_at, ip, path, referrer, user_agent, legacy_key
+         FROM jsonb_to_recordset($1::jsonb) AS entry(
+           visited_at timestamptz, ip text, path text, referrer text, user_agent text, legacy_key text
+         ) ON CONFLICT (legacy_key) DO NOTHING`,
+        [JSON.stringify(batch)]
+      );
+    }
+  }
+}
+
+export async function initializeDatabase(legacyVisits: string) {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('print_contact_init'))");
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS visits (
+        id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+        visited_at timestamptz NOT NULL DEFAULT now(),
+        ip text,
+        path text,
+        referrer text,
+        user_agent text,
+        legacy_key text UNIQUE
+      );
+      CREATE INDEX IF NOT EXISTS visits_recent_idx ON visits (visited_at DESC, id DESC);
+      CREATE TABLE IF NOT EXISTS admin_sessions (
+        token_hash text PRIMARY KEY,
+        expires_at timestamptz NOT NULL
+      );
+    `);
+    await importVisits(client, legacyVisits);
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}

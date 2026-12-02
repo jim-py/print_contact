@@ -1,181 +1,218 @@
 import "dotenv/config";
-import express from "express";
-import { appendFile, mkdir, readFile } from "node:fs/promises";
+import express, { type Request, type Response } from "express";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { appendFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { initializeDatabase, pool, visitFields } from "./storage.js";
 
 const app = express();
 const port = Number(process.env.PORT ?? 3001);
 const host = process.env.PRINT_CONTACT_HOST;
 const logIp = process.env.LOG_IP !== "false";
-const trustProxy = process.env.TRUST_PROXY === "true";
-// Temporary fallback for testing statistics in production.
-const activityPassword = process.env.ACTIVITY_PASSWORD ?? "2002";
+const adminKey = process.env.ADMIN_KEY;
+const adminKeyHash = adminKey ? createHash("sha256").update(adminKey).digest() : null;
+const sessionMaxAge = 8 * 60 * 60 * 1000;
+const sessionCookie = {
+  httpOnly: true,
+  secure: process.env.NODE_ENV === "production",
+  sameSite: "strict" as const,
+  path: "/api/admin"
+};
+const pageSize = 100;
+const visitsInMonth = `($1::date IS NULL OR (
+  visited_at >= ($1::date::timestamp AT TIME ZONE 'Europe/Moscow') AND
+  visited_at < (($1::date + interval '1 month') AT TIME ZONE 'Europe/Moscow')
+))`;
 
-if (trustProxy) {
+if (process.env.TRUST_PROXY === "true") {
   app.set("trust proxy", 1);
 }
 
 app.disable("x-powered-by");
 app.use(express.json({ limit: "10kb" }));
 
-const currentDir = path.dirname(fileURLToPath(import.meta.url));
-const projectRoot = path.resolve(currentDir, "..");
+const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const logDir = path.join(projectRoot, "logs");
-const logFile = path.join(logDir, "visits.log");
+const legacyVisits = path.join(logDir, "visits.log");
+const clickLog = path.join(logDir, "contact-clicks.log");
 const distDir = path.join(projectRoot, "dist");
+let databaseReady: Promise<void> | undefined;
 
-type CommonBody = {
-  path?: unknown;
-  referrer?: unknown;
-};
-
-type ContactClickBody = CommonBody & {
-  contact?: unknown;
-  target?: unknown;
-};
-
-type Contact = "phone" | "telegram" | "vk" | "max";
-
-type Activity = {
-  ip: string | null;
-  timestamp: string;
-  contact: Contact | null;
-};
-
-function safeText(value: unknown, maxLength: number): string | null {
-  if (typeof value !== "string") return null;
-  return value.slice(0, maxLength);
-}
-
-function safeContact(value: unknown): Contact | null {
-  if (value === "phone" || value === "telegram" || value === "vk" || value === "max") {
-    return value;
-  }
-
-  return null;
-}
-
-async function writeLog(entry: Record<string, unknown>) {
-  await mkdir(logDir, { recursive: true });
-  await appendFile(logFile, JSON.stringify(entry) + "\n", "utf8");
-}
-
-async function readActivity() {
-  const contents = await readFile(logFile, "utf8").catch((error: NodeJS.ErrnoException) => {
-    if (error.code === "ENOENT") return "";
+function prepareDatabase() {
+  databaseReady ??= initializeDatabase(legacyVisits).catch((error: unknown) => {
+    databaseReady = undefined;
     throw error;
   });
-  const activity: Activity[] = [];
-
-  for (const line of contents.split("\n")) {
-    if (!line.trim()) continue;
-
-    let entry: { event?: unknown; timestamp?: unknown; ip?: unknown; contact?: unknown } | null;
-    try {
-      entry = JSON.parse(line);
-    } catch {
-      continue;
-    }
-
-    const contact = entry?.event === "contact_click" ? safeContact(entry.contact) : null;
-    if (entry?.event !== "visit" && !contact) continue;
-    if (typeof entry?.timestamp !== "string") continue;
-
-    const timestamp = new Date(entry.timestamp);
-    if (!Number.isFinite(timestamp.getTime())) continue;
-
-    activity.push({ ip: safeText(entry.ip, 100), timestamp: timestamp.toISOString(), contact });
-  }
-
-  return activity.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+  return databaseReady;
 }
 
-function requestMeta(req: express.Request) {
-  return {
-    timestamp: new Date().toISOString(),
+function hashSession(key: string, token: string) {
+  return createHmac("sha256", key).update(token).digest("hex");
+}
+
+function sessionToken(req: Request) {
+  return req.headers.cookie?.match(/(?:^|;\s*)admin_session=([\w-]{43})(?=;|$)/)?.[1];
+}
+
+function requestFields(req: Request) {
+  return visitFields({
     ip: logIp ? req.ip : undefined,
-    userAgent: safeText(req.get("user-agent"), 1000)
-  };
+    path: req.body?.path,
+    referrer: req.body?.referrer,
+    userAgent: req.get("user-agent")
+  });
+}
+
+function serverError(res: Response, message: string, error: unknown) {
+  console.error(message, error);
+  res.status(500).json({ ok: false });
 }
 
 app.post("/visit", async (req, res) => {
-  const body = (req.body ?? {}) as CommonBody;
-
-  const entry = {
-    event: "visit",
-    ...requestMeta(req),
-    path: safeText(body.path, 500),
-    referrer: safeText(body.referrer, 1000)
-  };
-
+  const fields = requestFields(req);
   try {
-    await writeLog(entry);
+    await prepareDatabase();
+    await pool.query(
+      "INSERT INTO visits (ip, path, referrer, user_agent) VALUES ($1, $2, $3, $4)",
+      [fields.ip, fields.path, fields.referrer, fields.user_agent]
+    );
     res.status(204).end();
   } catch (error) {
-    console.error("Could not write visit log:", error);
-    res.status(500).json({ ok: false });
+    serverError(res, "Could not record visit:", error);
   }
 });
 
 app.post("/contact-click", async (req, res) => {
-  const body = (req.body ?? {}) as ContactClickBody;
-  const contact = safeContact(body.contact);
-
-  if (!contact) {
+  const contact: unknown = req.body?.contact;
+  if (contact !== "phone" && contact !== "telegram" && contact !== "vk" && contact !== "max") {
     res.status(400).json({ ok: false, error: "Invalid contact" });
     return;
   }
 
-  const entry = {
-    event: "contact_click",
-    contact,
-    ...requestMeta(req),
-    path: safeText(body.path, 500),
-    referrer: safeText(body.referrer, 1000),
-    target: safeText(body.target, 1000)
-  };
-
+  const fields = requestFields(req);
+  const target: unknown = req.body?.target;
   try {
-    await writeLog(entry);
+    await mkdir(logDir, { recursive: true });
+    await appendFile(clickLog, JSON.stringify({
+      event: "contact_click",
+      timestamp: new Date().toISOString(),
+      ip: fields.ip,
+      userAgent: fields.user_agent,
+      contact,
+      path: fields.path,
+      referrer: fields.referrer,
+      target: typeof target === "string" ? target.slice(0, 1000) : null
+    }) + "\n", "utf8");
     res.status(204).end();
   } catch (error) {
-    console.error("Could not write contact click log:", error);
-    res.status(500).json({ ok: false });
+    serverError(res, "Could not record contact click:", error);
   }
 });
 
-app.post("/activity", async (req, res) => {
+app.use("/admin", (_req, res, next) => {
   res.set("Cache-Control", "no-store");
-  if (!activityPassword) {
-    res.status(503).json({ ok: false });
-    return;
-  }
-  if (req.body?.password !== activityPassword) {
+  next();
+});
+
+app.post("/admin/session", async (req, res) => {
+  const key: unknown = req.body?.key;
+  if (!adminKey || !adminKeyHash || typeof key !== "string" ||
+      !timingSafeEqual(adminKeyHash, createHash("sha256").update(key).digest())) {
     res.status(401).json({ ok: false });
     return;
   }
 
   try {
-    res.json(await readActivity());
+    await prepareDatabase();
+    const token = randomBytes(32).toString("base64url");
+    await pool.query(
+      `WITH expired_or_replaced AS (
+         DELETE FROM admin_sessions WHERE expires_at <= now() OR token_hash = $1
+       )
+       INSERT INTO admin_sessions (token_hash, expires_at) VALUES ($2, $3)`,
+      [hashSession(adminKey, sessionToken(req) ?? ""), hashSession(adminKey, token),
+        new Date(Date.now() + sessionMaxAge)]
+    );
+    res.cookie("admin_session", token, { ...sessionCookie, maxAge: sessionMaxAge }).status(204).end();
   } catch (error) {
-    console.error("Could not read activity log:", error);
-    res.status(500).json({ ok: false });
+    serverError(res, "Could not create admin session:", error);
   }
 });
 
-app.use(
-  express.static(distDir, {
-    etag: true,
-    maxAge: "1h"
-  })
-);
+app.delete("/admin/session", async (req, res) => {
+  try {
+    const token = sessionToken(req);
+    if (adminKey && token) {
+      await prepareDatabase();
+      await pool.query("DELETE FROM admin_sessions WHERE token_hash = $1", [hashSession(adminKey, token)]);
+    }
+    res.clearCookie("admin_session", sessionCookie).status(204).end();
+  } catch (error) {
+    serverError(res, "Could not end admin session:", error);
+  }
+});
 
+app.get("/admin/visits", async (req, res) => {
+  const token = sessionToken(req);
+  if (!adminKey || !token) {
+    res.status(401).json({ ok: false });
+    return;
+  }
+
+  try {
+    await prepareDatabase();
+    const session = await pool.query(
+      "SELECT 1 FROM admin_sessions WHERE token_hash = $1 AND expires_at > now()",
+      [hashSession(adminKey, token)]
+    );
+    if (!session.rowCount) {
+      res.status(401).json({ ok: false });
+      return;
+    }
+
+    const before = req.query.before ?? null;
+    const month = req.query.month ?? null;
+    if (month !== null && (typeof month !== "string" || !/^(?!0000)\d{4}-(0[1-9]|1[0-2])$/.test(month))) {
+      res.status(400).json({ ok: false });
+      return;
+    }
+    if (before !== null && (typeof before !== "string" || !/^[1-9]\d{0,18}$/.test(before) ||
+        BigInt(before) > 9223372036854775807n)) {
+      res.status(400).json({ ok: false });
+      return;
+    }
+
+    const monthStart = month ? `${month}-01` : null;
+    const { rows } = await pool.query<{ id: string; ip: string | null; timestamp: Date; path: string | null }>(
+      `SELECT id, ip, visited_at AS timestamp, path FROM visits
+       WHERE ${visitsInMonth}
+         AND ($2::bigint IS NULL OR (visited_at, id) < (SELECT visited_at, id FROM visits WHERE id = $2))
+       ORDER BY visited_at DESC, id DESC LIMIT $3`,
+      [monthStart, before, pageSize + 1]
+    );
+    const visits = rows.slice(0, pageSize);
+    const summary = before === null ? await pool.query<{ total: string; earliest: string | null; latest: string | null }>(
+      `SELECT (SELECT count(*) FROM visits WHERE ${visitsInMonth}) AS total,
+        to_char(min(visited_at) AT TIME ZONE 'Europe/Moscow', 'YYYY-MM') AS earliest,
+        to_char(max(visited_at) AT TIME ZONE 'Europe/Moscow', 'YYYY-MM') AS latest
+       FROM visits`,
+      [monthStart]
+    ) : null;
+    res.json({ visits, next: rows.length > pageSize ? visits.at(-1)?.id : null, summary: summary?.rows[0] ?? null });
+  } catch (error) {
+    serverError(res, "Could not list visits:", error);
+  }
+});
+
+app.use(express.static(distDir, { etag: true, maxAge: "1h" }));
 app.get("*", (_req, res) => {
   res.sendFile(path.join(distDir, "index.html"));
 });
 
 app.listen({ port, host }, () => {
   console.log(`Server running at http://${host ?? "localhost"}:${port}`);
-  console.log(`Activity log: ${logFile}`);
+  if (process.env.PGHOST) {
+    void prepareDatabase().catch((error: unknown) => console.error("Could not initialize PostgreSQL:", error));
+  }
 });

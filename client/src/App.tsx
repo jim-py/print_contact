@@ -1,5 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
-import ActivityDialog from "./ActivityDialog";
+import { useEffect, type ReactNode } from "react";
 import { contactLabels, siteConfig, type ContactType } from "./config";
 
 let visitLogged = false;
@@ -107,8 +106,6 @@ function TelegramIcon() {
 }
 
 export default function App() {
-  const [activityOpen, setActivityOpen] = useState(false);
-
   useEffect(() => {
     if (visitLogged) return;
     visitLogged = true;
@@ -136,10 +133,10 @@ export default function App() {
             <img className="brand-mark" src="/litera-icon.png" alt="" width={54} height={54} />
             <span>{siteConfig.brand.slice(1)}</span>
           </a>
-          <button className="status" type="button" aria-haspopup="dialog" onClick={() => setActivityOpen(true)}>
+          <span className="status">
             <span className="status-dot" aria-hidden="true" />
             На связи
-          </button>
+          </span>
         </div>
 
         <div className="hero-intro">
@@ -171,19 +168,18 @@ export default function App() {
             contact="vk"
             value={siteConfig.vk.display}
             href={siteConfig.vk.href}
-            icon={<span className="contact-icon-wordmark">VK</span>}
+            icon={<span className="contact-icon-logo contact-icon-logo--vk" />}
             external
           />
           <ContactCard
             contact="max"
             value={siteConfig.max.display}
             href={siteConfig.max.href}
-            icon={<span className="contact-icon-wordmark">MAX</span>}
+            icon={<span className="contact-icon-logo contact-icon-logo--max" />}
             external
           />
         </div>
       </section>
-      {activityOpen && <ActivityDialog onClose={() => setActivityOpen(false)} />}
     </main>
   );
 }
