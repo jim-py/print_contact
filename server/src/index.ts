@@ -1,24 +1,15 @@
 import "dotenv/config";
 import express, { type Request, type Response } from "express";
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { appendFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createAdminAuth } from "./admin-auth.js";
 import { initializeDatabase, pool, visitFields } from "./storage.js";
 
 const app = express();
 const port = Number(process.env.PORT ?? 3001);
 const host = process.env.PRINT_CONTACT_HOST;
 const logIp = process.env.LOG_IP !== "false";
-const adminKey = process.env.ADMIN_KEY;
-const adminKeyHash = adminKey ? createHash("sha256").update(adminKey).digest() : null;
-const sessionMaxAge = 8 * 60 * 60 * 1000;
-const sessionCookie = {
-  httpOnly: true,
-  secure: process.env.NODE_ENV === "production",
-  sameSite: "strict" as const,
-  path: "/api/admin"
-};
 const pageSize = 100;
 const visitsInMonth = `($1::date IS NULL OR (
   visited_at >= ($1::date::timestamp AT TIME ZONE 'Europe/Moscow') AND
@@ -45,14 +36,6 @@ function prepareDatabase() {
     throw error;
   });
   return databaseReady;
-}
-
-function hashSession(key: string, token: string) {
-  return createHmac("sha256", key).update(token).digest("hex");
-}
-
-function sessionToken(req: Request) {
-  return req.headers.cookie?.match(/(?:^|;\s*)admin_session=([\w-]{43})(?=;|$)/)?.[1];
 }
 
 function requestFields(req: Request) {
@@ -110,67 +93,10 @@ app.post("/contact-click", async (req, res) => {
   }
 });
 
-app.use("/admin", (_req, res, next) => {
-  res.set("Cache-Control", "no-store");
-  next();
-});
-
-app.post("/admin/session", async (req, res) => {
-  const key: unknown = req.body?.key;
-  if (!adminKey || !adminKeyHash || typeof key !== "string" ||
-      !timingSafeEqual(adminKeyHash, createHash("sha256").update(key).digest())) {
-    res.status(401).json({ ok: false });
-    return;
-  }
-
+const adminAuth = createAdminAuth(prepareDatabase, process.env.ADMIN_KEY);
+app.use("/admin", adminAuth.router);
+app.get("/admin/visits", adminAuth.requireSession, async (req, res) => {
   try {
-    await prepareDatabase();
-    const token = randomBytes(32).toString("base64url");
-    await pool.query(
-      `WITH expired_or_replaced AS (
-         DELETE FROM admin_sessions WHERE expires_at <= now() OR token_hash = $1
-       )
-       INSERT INTO admin_sessions (token_hash, expires_at) VALUES ($2, $3)`,
-      [hashSession(adminKey, sessionToken(req) ?? ""), hashSession(adminKey, token),
-        new Date(Date.now() + sessionMaxAge)]
-    );
-    res.cookie("admin_session", token, { ...sessionCookie, maxAge: sessionMaxAge }).status(204).end();
-  } catch (error) {
-    serverError(res, "Could not create admin session:", error);
-  }
-});
-
-app.delete("/admin/session", async (req, res) => {
-  try {
-    const token = sessionToken(req);
-    if (adminKey && token) {
-      await prepareDatabase();
-      await pool.query("DELETE FROM admin_sessions WHERE token_hash = $1", [hashSession(adminKey, token)]);
-    }
-    res.clearCookie("admin_session", sessionCookie).status(204).end();
-  } catch (error) {
-    serverError(res, "Could not end admin session:", error);
-  }
-});
-
-app.get("/admin/visits", async (req, res) => {
-  const token = sessionToken(req);
-  if (!adminKey || !token) {
-    res.status(401).json({ ok: false });
-    return;
-  }
-
-  try {
-    await prepareDatabase();
-    const session = await pool.query(
-      "SELECT 1 FROM admin_sessions WHERE token_hash = $1 AND expires_at > now()",
-      [hashSession(adminKey, token)]
-    );
-    if (!session.rowCount) {
-      res.status(401).json({ ok: false });
-      return;
-    }
-
     const before = req.query.before ?? null;
     const month = req.query.month ?? null;
     if (month !== null && (typeof month !== "string" || !/^(?!0000)\d{4}-(0[1-9]|1[0-2])$/.test(month))) {

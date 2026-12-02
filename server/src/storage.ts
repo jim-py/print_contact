@@ -93,6 +93,12 @@ export async function initializeDatabase(legacyVisits: string) {
         token_hash text PRIMARY KEY,
         expires_at timestamptz NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS admin_account (
+        singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+        username text NOT NULL,
+        password_salt bytea NOT NULL CHECK (octet_length(password_salt) = 16),
+        password_digest bytea NOT NULL CHECK (octet_length(password_digest) = 64)
+      );
     `);
     await importVisits(client, legacyVisits);
     await client.query("COMMIT");
