@@ -89,6 +89,20 @@ export async function initializeDatabase(legacyVisits: string) {
         legacy_key text UNIQUE
       );
       CREATE INDEX IF NOT EXISTS visits_recent_idx ON visits (visited_at DESC, id DESC);
+      CREATE TABLE IF NOT EXISTS promo_codes (
+        code text PRIMARY KEY,
+        created_at timestamptz NOT NULL DEFAULT now()
+      );
+      ALTER TABLE visits
+        ADD COLUMN IF NOT EXISTS visit_key uuid UNIQUE,
+        ADD COLUMN IF NOT EXISTS promo_code text REFERENCES promo_codes(code);
+      CREATE TABLE IF NOT EXISTS promo_contact_clicks (
+        id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+        visit_id bigint NOT NULL REFERENCES visits(id) ON DELETE CASCADE,
+        contact text NOT NULL CHECK (contact IN ('phone', 'telegram', 'vk', 'max')),
+        clicked_at timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS promo_contact_clicks_visit_idx ON promo_contact_clicks (visit_id, contact);
       CREATE TABLE IF NOT EXISTS admin_sessions (
         token_hash text PRIMARY KEY,
         expires_at timestamptz NOT NULL

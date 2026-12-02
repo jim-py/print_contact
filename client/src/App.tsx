@@ -2,6 +2,7 @@ import { useEffect, type ReactNode } from "react";
 import { contactLabels, siteConfig, type ContactType } from "./config";
 
 let visitLogged = false;
+let visitKey: string | null = null;
 
 type ContactProps = {
   contact: ContactType;
@@ -11,12 +12,28 @@ type ContactProps = {
   external?: boolean;
 };
 
+function visitDetails() {
+  if (!visitKey && globalThis.crypto?.getRandomValues) {
+    const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
+    visitKey = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  }
+  const search = new URLSearchParams(window.location.search);
+  const promo = search.get("promo");
+  search.delete("promo");
+  const query = search.toString();
+  return {
+    visitKey,
+    promo,
+    path: window.location.pathname + (query ? `?${query}` : ""),
+    referrer: document.referrer || null
+  };
+}
+
 function sendContactClick(contact: ContactType, href: string) {
   const payload = JSON.stringify({
     contact,
     target: href,
-    path: window.location.pathname + window.location.search,
-    referrer: document.referrer || null
+    ...visitDetails()
   });
 
   // sendBeacon лучше подходит для кликов по ссылкам:
@@ -115,10 +132,7 @@ export default function App() {
       headers: {
         "Content-Type": "application/json"
       },
-      body: JSON.stringify({
-        path: window.location.pathname + window.location.search,
-        referrer: document.referrer || null
-      }),
+      body: JSON.stringify(visitDetails()),
       keepalive: true
     }).catch(() => {
       // Логирование не должно мешать работе страницы.

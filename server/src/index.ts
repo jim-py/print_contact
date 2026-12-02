@@ -4,6 +4,7 @@ import { appendFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createAdminAuth } from "./admin-auth.js";
+import { promoCode, promos } from "./promos.js";
 import { initializeDatabase, pool, visitFields } from "./storage.js";
 
 const app = express();
@@ -47,6 +48,10 @@ function requestFields(req: Request) {
   });
 }
 
+function visitKey(value: unknown) {
+  return typeof value === "string" && /^[a-f0-9]{32}$/.test(value) ? value : null;
+}
+
 function serverError(res: Response, message: string, error: unknown) {
   console.error(message, error);
   res.status(500).json({ ok: false });
@@ -57,8 +62,11 @@ app.post("/visit", async (req, res) => {
   try {
     await prepareDatabase();
     await pool.query(
-      "INSERT INTO visits (ip, path, referrer, user_agent) VALUES ($1, $2, $3, $4)",
-      [fields.ip, fields.path, fields.referrer, fields.user_agent]
+      `INSERT INTO visits (ip, path, referrer, user_agent, visit_key, promo_code)
+       VALUES ($1, $2, $3, $4, $5, (SELECT code FROM promo_codes WHERE code = $6))
+       ON CONFLICT (visit_key) DO NOTHING`,
+      [fields.ip, fields.path, fields.referrer, fields.user_agent,
+        visitKey(req.body?.visitKey), promoCode(req.body?.promo)]
     );
     res.status(204).end();
   } catch (error) {
@@ -75,7 +83,29 @@ app.post("/contact-click", async (req, res) => {
 
   const fields = requestFields(req);
   const target: unknown = req.body?.target;
+  const key = visitKey(req.body?.visitKey);
+  const code = promoCode(req.body?.promo);
   try {
+    if (key && code) {
+      await prepareDatabase();
+      // The beacon can reach the server before the page's visit request.
+      const { rowCount } = await pool.query(
+        `WITH visit AS (
+           INSERT INTO visits (ip, path, referrer, user_agent, visit_key, promo_code)
+           SELECT $1::text, $2::text, $3::text, $4::text, $5::uuid, code FROM promo_codes WHERE code = $6
+           ON CONFLICT (visit_key) DO UPDATE SET promo_code = EXCLUDED.promo_code
+             WHERE visits.promo_code = EXCLUDED.promo_code
+           RETURNING id
+         )
+         INSERT INTO promo_contact_clicks (visit_id, contact) SELECT id, $7::text FROM visit`,
+        [fields.ip, fields.path, fields.referrer, fields.user_agent, key, code, contact]
+      );
+      if (rowCount) {
+        res.status(204).end();
+        return;
+      }
+    }
+
     await mkdir(logDir, { recursive: true });
     await appendFile(clickLog, JSON.stringify({
       event: "contact_click",
@@ -95,6 +125,7 @@ app.post("/contact-click", async (req, res) => {
 
 const adminAuth = createAdminAuth(prepareDatabase, process.env.ADMIN_KEY);
 app.use("/admin", adminAuth.router);
+app.use("/admin/promos", adminAuth.requireSession, promos);
 app.get("/admin/visits", adminAuth.requireSession, async (req, res) => {
   try {
     const before = req.query.before ?? null;
@@ -110,11 +141,19 @@ app.get("/admin/visits", adminAuth.requireSession, async (req, res) => {
     }
 
     const monthStart = month ? `${month}-01` : null;
-    const { rows } = await pool.query<{ id: string; ip: string | null; timestamp: Date; path: string | null }>(
-      `SELECT id, ip, visited_at AS timestamp, path FROM visits
+    const { rows } = await pool.query(
+      `SELECT v.id, v.ip, v.visited_at AS timestamp, v.path, v.promo_code AS promo,
+         COALESCE((
+           SELECT jsonb_object_agg(contact, clicks)
+           FROM (
+             SELECT contact, count(*)::int AS clicks
+             FROM promo_contact_clicks WHERE visit_id = v.id GROUP BY contact
+           ) AS counts
+         ), '{}'::jsonb) AS clicks
+       FROM visits AS v
        WHERE ${visitsInMonth}
-         AND ($2::bigint IS NULL OR (visited_at, id) < (SELECT visited_at, id FROM visits WHERE id = $2))
-       ORDER BY visited_at DESC, id DESC LIMIT $3`,
+         AND ($2::bigint IS NULL OR (v.visited_at, v.id) < (SELECT visited_at, id FROM visits WHERE id = $2))
+       ORDER BY v.visited_at DESC, v.id DESC LIMIT $3`,
       [monthStart, before, pageSize + 1]
     );
     const visits = rows.slice(0, pageSize);
