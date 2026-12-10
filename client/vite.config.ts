@@ -11,5 +11,10 @@ export default defineConfig({
         rewrite: (path) => path.replace(/^\/api(?=\/|$)/, "")
       }
     }
+  },
+  preview: {
+    host: process.env.PRINT_CONTACT_LAN_HOST,
+    port: 5173,
+    strictPort: true
   }
 });

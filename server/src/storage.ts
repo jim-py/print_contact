@@ -99,9 +99,21 @@ export async function initializeDatabase(legacyVisits: string) {
       CREATE TABLE IF NOT EXISTS promo_contact_clicks (
         id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
         visit_id bigint NOT NULL REFERENCES visits(id) ON DELETE CASCADE,
-        contact text NOT NULL CHECK (contact IN ('phone', 'telegram', 'vk', 'max')),
+        contact text NOT NULL,
+        CONSTRAINT promo_contact_clicks_allowed_contact CHECK (contact IN ('phone', 'telegram', 'vk', 'max', 'ozon')),
         clicked_at timestamptz NOT NULL DEFAULT now()
       );
+      DO $$
+      BEGIN
+        IF EXISTS (
+          SELECT FROM pg_constraint
+          WHERE conrelid = 'promo_contact_clicks'::regclass AND conname = 'promo_contact_clicks_contact_check'
+        ) THEN
+          ALTER TABLE promo_contact_clicks
+            DROP CONSTRAINT promo_contact_clicks_contact_check,
+            ADD CONSTRAINT promo_contact_clicks_allowed_contact CHECK (contact IN ('phone', 'telegram', 'vk', 'max', 'ozon'));
+        END IF;
+      END $$;
       CREATE INDEX IF NOT EXISTS promo_contact_clicks_visit_idx ON promo_contact_clicks (visit_id, contact);
       CREATE TABLE IF NOT EXISTS admin_sessions (
         token_hash text PRIMARY KEY,

@@ -61,9 +61,40 @@ a {
     max(clamp(18px, 4vw, 48px), env(safe-area-inset-left));
 }
 
-.hero {
+.site-nav {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  justify-content: center;
+  gap: clamp(4px, 3vw, 36px);
+  padding: env(safe-area-inset-top) 12px 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--page-bg);
+}
+
+.site-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  padding-inline: clamp(10px, 3vw, 18px);
+  color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.site-nav a:hover {
+  color: var(--accent-strong);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.hero,
+.catalog-section {
   width: min(100%, 1120px);
   margin-inline: auto;
+  scroll-margin-top: calc(64px + env(safe-area-inset-top));
 }
 
 .brand-row {
@@ -109,6 +140,12 @@ a {
   font: inherit;
   font-size: 13px;
   font-weight: 600;
+  text-decoration: none;
+}
+
+.status:hover {
+  border-color: var(--accent);
+  background: var(--surface-muted);
 }
 
 .status-dot {
@@ -394,8 +431,8 @@ a {
 
 .contacts {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
 }
 
 .contact-card {
@@ -404,8 +441,8 @@ a {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 12px;
-  padding: 14px 16px;
+  gap: 8px;
+  padding: 12px;
   border: 1px solid var(--border);
   border-radius: var(--button-radius);
   background: var(--surface-solid);
@@ -431,8 +468,8 @@ a.contact-card:active {
 }
 
 .contact-icon {
-  width: 42px;
-  height: 42px;
+  width: 36px;
+  height: 36px;
   display: grid;
   place-items: center;
   border-radius: 10px;
@@ -463,6 +500,12 @@ a.contact-card:active {
   mask-size: 17px;
 }
 
+.contact-icon-letter {
+  font-size: 19px;
+  font-weight: 750;
+  line-height: 1;
+}
+
 .contact-copy {
   min-width: 0;
   display: flex;
@@ -479,7 +522,7 @@ a.contact-card:active {
 }
 
 .contact-value {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 650;
   overflow-wrap: anywhere;
 }
@@ -489,8 +532,96 @@ a.contact-card:active {
   font-size: 16px;
 }
 
-@media (max-width: 1000px) {
+.catalog-section {
+  margin-block-start: clamp(36px, 7vw, 84px);
+  padding-block-start: clamp(22px, 4vw, 40px);
+  border-top: 1px solid var(--border);
+}
+
+.catalog-section h2 {
+  margin: 0 0 22px;
+  font: 400 clamp(30px, 4vw, 44px)/1.1 var(--font-display);
+}
+
+.catalog-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.catalog-card {
+  padding: clamp(16px, 2.5vw, 26px);
+  border: 1px solid var(--border);
+  border-radius: var(--button-radius);
+  background: var(--surface-solid);
+}
+
+.catalog-card h3 {
+  margin: 0 0 12px;
+  font: 400 clamp(20px, 2.1vw, 25px)/1.2 var(--font-display);
+}
+
+.catalog-card p,
+.tracker-options {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.price-list {
+  margin: 0;
+  font-size: 14px;
+}
+
+.price-list div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding-block: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.price-list dd {
+  margin: 0;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.price-list + p {
+  margin-top: 8px;
+}
+
+.tracker-options {
+  padding-inline-start: 1.25em;
+}
+
+.tracker-options li + li {
+  margin-top: 8px;
+}
+
+.product-card {
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-muted);
+}
+
+.product-card strong {
+  margin-top: auto;
+  padding-top: 16px;
+  color: var(--accent-strong);
+  font-size: 14px;
+}
+
+@media (max-width: 1120px) {
   .contacts {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .contacts,
+  .catalog-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -516,7 +647,8 @@ a.contact-card:active {
     font-size: 12px;
   }
 
-  .contacts {
+  .contacts,
+  .catalog-grid {
     grid-template-columns: 1fr;
     gap: 10px;
   }

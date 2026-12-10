@@ -3,7 +3,27 @@ import AdminQrCodes from "./AdminQrCodes";
 import AdminVisits from "./AdminVisits";
 
 type AuthMode = "setup" | "login";
-type AdminStatus = "loading" | "denied" | "error" | "ready" | AuthMode;
+type AdminStatus = "loading" | "key" | "error" | "ready" | AuthMode;
+
+async function checkAccess(signal?: AbortSignal): Promise<AdminStatus> {
+  const response = await fetch("/api/admin/access", { signal });
+  if (response.status === 401) return "key";
+  if (!response.ok) throw new Error("Admin access check failed");
+  const { mode } = await response.json() as { mode: AuthMode | "authenticated" };
+  return mode === "authenticated" ? "ready" : mode;
+}
+
+async function submitAccessKey(key: string, signal?: AbortSignal) {
+  const response = await fetch("/api/admin/access", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ key }),
+    signal
+  });
+  if (response.status === 401) return false;
+  if (!response.ok) throw new Error("Admin sign-in failed");
+  return true;
+}
 
 export default function AdminPage({ accessKey }: { accessKey: string | null }) {
   const [status, setStatus] = useState<AdminStatus>("loading");
@@ -11,35 +31,22 @@ export default function AdminPage({ accessKey }: { accessKey: string | null }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [createdUsername, setCreatedUsername] = useState("");
-  const onUnauthorized = useCallback(() => setStatus("denied"), []);
+  const onUnauthorized = useCallback(() => {
+    setError("");
+    setStatus("key");
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
 
     async function open() {
-      if (accessKey !== null) {
-        const response = await fetch("/api/admin/access", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ key: accessKey }),
-          signal
-        });
-        if (response.status === 401) {
-          setStatus("denied");
-          return;
-        }
-        if (!response.ok) throw new Error("Admin sign-in failed");
-      }
-
-      const response = await fetch("/api/admin/access", { signal });
-      if (response.status === 401) {
-        setStatus("denied");
+      if (accessKey !== null && !await submitAccessKey(accessKey, signal)) {
+        setError("Неверный ключ доступа.");
+        setStatus("key");
         return;
       }
-      if (!response.ok) throw new Error("Admin access check failed");
-      const { mode } = await response.json() as { mode: AuthMode | "authenticated" };
-      setStatus(mode === "authenticated" ? "ready" : mode);
+      setStatus(await checkAccess(signal));
     }
 
     void open().catch(() => {
@@ -47,6 +54,22 @@ export default function AdminPage({ accessKey }: { accessKey: string | null }) {
     });
     return () => controller.abort();
   }, [accessKey]);
+
+  async function submitKey(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const key = String(new FormData(event.currentTarget).get("key") ?? "");
+    setBusy(true);
+    setError("");
+    try {
+      if (await submitAccessKey(key)) setStatus(await checkAccess());
+      else setError("Неверный ключ доступа.");
+    } catch {
+      setError("Не удалось проверить ключ. Попробуйте ещё раз.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function submitCredentials(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -69,7 +92,7 @@ export default function AdminPage({ accessKey }: { accessKey: string | null }) {
         body: JSON.stringify({ username, password })
       });
       if (response.status === 403) {
-        setStatus("denied");
+        setStatus("key");
         return;
       }
       if (setup && response.status === 409) {
@@ -104,7 +127,7 @@ export default function AdminPage({ accessKey }: { accessKey: string | null }) {
     try {
       const response = await fetch("/api/admin/session", { method: "DELETE" });
       if (!response.ok) throw new Error("Admin sign-out failed");
-      setStatus("denied");
+      setStatus("key");
     } catch {
       setError("Не удалось выйти. Попробуйте ещё раз.");
     } finally {
@@ -126,7 +149,16 @@ export default function AdminPage({ accessKey }: { accessKey: string | null }) {
           )}
         </header>
         {status === "loading" && <p role="status">Загрузка…</p>}
-        {status === "denied" && <p>Откройте ссылку на админку с действующим ключом.</p>}
+        {status === "key" && (
+          <form className="admin-form" onSubmit={(event) => void submitKey(event)}>
+            <label>
+              Ключ доступа
+              <input name="key" type="password" autoComplete="off" required />
+            </label>
+            {error && <p className="admin-error" role="alert">{error}</p>}
+            <button type="submit" disabled={busy}>{busy ? "Подождите…" : "Продолжить"}</button>
+          </form>
+        )}
         {status === "error" && <p role="alert">Не удалось открыть админку. Попробуйте ещё раз.</p>}
         {(setup || status === "login") && (
           <form className="admin-form" key={status} onSubmit={(event) => void submitCredentials(event)}>

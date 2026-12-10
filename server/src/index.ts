@@ -76,7 +76,7 @@ app.post("/visit", async (req, res) => {
 
 app.post("/contact-click", async (req, res) => {
   const contact: unknown = req.body?.contact;
-  if (contact !== "phone" && contact !== "telegram" && contact !== "vk" && contact !== "max") {
+  if (contact !== "phone" && contact !== "telegram" && contact !== "vk" && contact !== "max" && contact !== "ozon") {
     res.status(400).json({ ok: false, error: "Invalid contact" });
     return;
   }
@@ -86,15 +86,17 @@ app.post("/contact-click", async (req, res) => {
   const key = visitKey(req.body?.visitKey);
   const code = promoCode(req.body?.promo);
   try {
-    if (key && code) {
+    if (key && (code || contact === "ozon")) {
       await prepareDatabase();
       // The beacon can reach the server before the page's visit request.
       const { rowCount } = await pool.query(
         `WITH visit AS (
            INSERT INTO visits (ip, path, referrer, user_agent, visit_key, promo_code)
-           SELECT $1::text, $2::text, $3::text, $4::text, $5::uuid, code FROM promo_codes WHERE code = $6
-           ON CONFLICT (visit_key) DO UPDATE SET promo_code = EXCLUDED.promo_code
-             WHERE visits.promo_code = EXCLUDED.promo_code
+           SELECT $1::text, $2::text, $3::text, $4::text, $5::uuid, promo.code
+           FROM (SELECT (SELECT code FROM promo_codes WHERE code = $6) AS code) AS promo
+           WHERE promo.code IS NOT NULL OR $7 = 'ozon'
+           ON CONFLICT (visit_key) DO UPDATE SET promo_code = visits.promo_code
+             WHERE EXCLUDED.promo_code IS NULL OR visits.promo_code = EXCLUDED.promo_code
            RETURNING id
          )
          INSERT INTO promo_contact_clicks (visit_id, contact) SELECT id, $7::text FROM visit`,

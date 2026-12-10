@@ -30,7 +30,18 @@ if errorlevel 1 goto failed
 
 set "PORT=3002"
 set "PRINT_CONTACT_HOST=127.0.0.1"
+if defined PRINT_CONTACT_LAN_HOST goto lan
 call npm.cmd --prefix client run dev
+if errorlevel 1 goto failed
+popd
+exit /b 0
+
+:lan
+set "PORT=3003"
+call npm.cmd --prefix client run build
+if errorlevel 1 goto failed
+echo Open http://%PRINT_CONTACT_LAN_HOST%:5173/ from a device on your local network.
+call npm.cmd --prefix client run serve:lan
 if errorlevel 1 goto failed
 popd
 exit /b 0

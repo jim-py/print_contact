@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "concurrently --kill-others --names server,client \"npm --prefix ../server run dev\" \"vite --host 127.0.0.1\"",
     "build": "tsc -p tsconfig.app.json && vite build",
+    "serve:lan": "concurrently --kill-others --names server,client \"npm --prefix ../server run dev\" \"vite preview\"",
     "start": "node server-dist/index.js"
   },
   "dependencies": {

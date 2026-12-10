@@ -2,7 +2,8 @@ export const contactLabels = {
   phone: "Телефон",
   telegram: "Telegram",
   vk: "ВКонтакте",
-  max: "MAX"
+  max: "MAX",
+  ozon: "Ozon"
 } as const;
 export type ContactType = keyof typeof contactLabels;
 
@@ -26,5 +27,9 @@ export const siteConfig = {
   max: {
     display: "Дмитрий",
     href: "https://max.ru/u/f9LHodD0cOJqgIL3JOPjrhvV1DjJd1qL5ZrKqRC16ZuU2T626Scyijr2qsk"
+  },
+  ozon: {
+    display: "Магазин",
+    href: "https://www.ozon.ru/seller/litera-print/"
   }
 } as const;

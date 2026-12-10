@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from "react";
 import { contactLabels, siteConfig, type ContactType } from "./config";
+import { PriceSection, ProductsSection } from "./Catalog";
 
 let visitLogged = false;
 let visitKey: string | null = null;
@@ -140,60 +141,76 @@ export default function App() {
   }, []);
 
   return (
-    <main className="page-shell">
-      <section className="hero" aria-labelledby="page-title">
-        <div className="brand-row">
-          <a className="brand" href="/" aria-label={`${siteConfig.brand} — на главную`}>
-            <img className="brand-mark" src="/litera-icon.png" alt="" width={54} height={54} />
-            <span>{siteConfig.brand.slice(1)}</span>
-          </a>
-          <span className="status">
-            <span className="status-dot" aria-hidden="true" />
-            На связи
-          </span>
-        </div>
-
-        <div className="hero-intro">
-          <div className="hero-copy">
-            <p className="kicker">С любовью к бумаге и деталям</p>
-            <h1 id="page-title">{siteConfig.title}</h1>
-            <p className="lead">{siteConfig.description}</p>
+    <>
+      <nav className="site-nav" aria-label="Разделы сайта">
+        <a href="#home">Главная</a>
+        <a href="#price">Прайс</a>
+        <a href="#products">Товары</a>
+      </nav>
+      <main className="page-shell">
+        <section className="hero" id="home" aria-labelledby="page-title">
+          <div className="brand-row">
+            <a className="brand" href="#home" aria-label={`${siteConfig.brand} — на главную`}>
+              <img className="brand-mark" src="/litera-icon.png" alt="" width={54} height={54} />
+              <span>{siteConfig.brand.slice(1)}</span>
+            </a>
+            <a className="status" href="/admin">
+              <span className="status-dot" aria-hidden="true" />
+              На связи
+            </a>
           </div>
-          <div className="hero-art" aria-hidden="true">
-            <img src="/litera-monogram.webp" alt="" width={720} height={720} />
-          </div>
-        </div>
 
-        <div className="contacts" aria-label="Контакты типографии">
-          <ContactCard
-            contact="phone"
-            value={siteConfig.phone.display}
-            href={siteConfig.phone.href}
-            icon={<PhoneIcon />}
-          />
-          <ContactCard
-            contact="telegram"
-            value={siteConfig.telegram.display}
-            href={siteConfig.telegram.href}
-            icon={<TelegramIcon />}
-            external
-          />
-          <ContactCard
-            contact="vk"
-            value={siteConfig.vk.display}
-            href={siteConfig.vk.href}
-            icon={<span className="contact-icon-logo contact-icon-logo--vk" />}
-            external
-          />
-          <ContactCard
-            contact="max"
-            value={siteConfig.max.display}
-            href={siteConfig.max.href}
-            icon={<span className="contact-icon-logo contact-icon-logo--max" />}
-            external
-          />
-        </div>
-      </section>
-    </main>
+          <div className="hero-intro">
+            <div className="hero-copy">
+              <p className="kicker">С любовью к бумаге и деталям</p>
+              <h1 id="page-title">{siteConfig.title}</h1>
+              <p className="lead">{siteConfig.description}</p>
+            </div>
+            <div className="hero-art" aria-hidden="true">
+              <img src="/litera-monogram.webp" alt="" width={720} height={720} />
+            </div>
+          </div>
+
+          <div className="contacts" aria-label="Контакты типографии">
+            <ContactCard
+              contact="phone"
+              value={siteConfig.phone.display}
+              href={siteConfig.phone.href}
+              icon={<PhoneIcon />}
+            />
+            <ContactCard
+              contact="telegram"
+              value={siteConfig.telegram.display}
+              href={siteConfig.telegram.href}
+              icon={<TelegramIcon />}
+              external
+            />
+            <ContactCard
+              contact="vk"
+              value={siteConfig.vk.display}
+              href={siteConfig.vk.href}
+              icon={<span className="contact-icon-logo contact-icon-logo--vk" />}
+              external
+            />
+            <ContactCard
+              contact="max"
+              value={siteConfig.max.display}
+              href={siteConfig.max.href}
+              icon={<span className="contact-icon-logo contact-icon-logo--max" />}
+              external
+            />
+            <ContactCard
+              contact="ozon"
+              value={siteConfig.ozon.display}
+              href={siteConfig.ozon.href}
+              icon={<span className="contact-icon-letter">O</span>}
+              external
+            />
+          </div>
+        </section>
+        <PriceSection />
+        <ProductsSection />
+      </main>
+    </>
   );
 }
