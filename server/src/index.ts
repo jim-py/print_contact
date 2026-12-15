@@ -74,6 +74,12 @@ app.post("/visit", async (req, res) => {
   }
 });
 
+function ozonTarget(target: unknown) {
+  if (typeof target !== "string") return null;
+  if (target === "https://www.ozon.ru/seller/litera-print/") return "shop";
+  return /^https:\/\/www\.ozon\.ru\/product\/([1-9]\d{0,18})\/?$/.exec(target)?.[1] ?? null;
+}
+
 app.post("/contact-click", async (req, res) => {
   const contact: unknown = req.body?.contact;
   if (contact !== "phone" && contact !== "telegram" && contact !== "vk" && contact !== "max" && contact !== "ozon") {
@@ -99,8 +105,10 @@ app.post("/contact-click", async (req, res) => {
              WHERE EXCLUDED.promo_code IS NULL OR visits.promo_code = EXCLUDED.promo_code
            RETURNING id
          )
-         INSERT INTO promo_contact_clicks (visit_id, contact) SELECT id, $7::text FROM visit`,
-        [fields.ip, fields.path, fields.referrer, fields.user_agent, key, code, contact]
+         INSERT INTO promo_contact_clicks (visit_id, contact, ozon_target)
+         SELECT id, $7::text, $8::text FROM visit`,
+        [fields.ip, fields.path, fields.referrer, fields.user_agent, key, code, contact,
+          contact === "ozon" ? ozonTarget(target) : null]
       );
       if (rowCount) {
         res.status(204).end();
@@ -151,7 +159,16 @@ app.get("/admin/visits", adminAuth.requireSession, async (req, res) => {
              SELECT contact, count(*)::int AS clicks
              FROM promo_contact_clicks WHERE visit_id = v.id GROUP BY contact
            ) AS counts
-         ), '{}'::jsonb) AS clicks
+         ), '{}'::jsonb) AS clicks,
+         COALESCE((
+           SELECT jsonb_object_agg(target, clicks)
+           FROM (
+             SELECT coalesce(ozon_target, 'unknown') AS target, count(*)::int AS clicks
+             FROM promo_contact_clicks
+             WHERE visit_id = v.id AND contact = 'ozon'
+             GROUP BY ozon_target
+           ) AS targets
+         ), '{}'::jsonb) AS ozon
        FROM visits AS v
        WHERE ${visitsInMonth}
          AND ($2::bigint IS NULL OR (v.visited_at, v.id) < (SELECT visited_at, id FROM visits WHERE id = $2))

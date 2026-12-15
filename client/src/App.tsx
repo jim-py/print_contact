@@ -209,7 +209,7 @@ export default function App() {
           </div>
         </section>
         <PriceSection />
-        <ProductsSection />
+        <ProductsSection onOpen={(href) => sendContactClick("ozon", href)} />
       </main>
     </>
   );

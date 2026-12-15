@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { contactLabels, type ContactType } from "./config";
+import products from "./products.json";
 
 type Visit = {
   id: string;
@@ -8,6 +9,7 @@ type Visit = {
   path: string | null;
   promo: string | null;
   clicks: Partial<Record<ContactType, number>>;
+  ozon?: Record<string, number>;
 };
 
 type VisitsPage = {
@@ -21,6 +23,28 @@ const monthParts = new Intl.DateTimeFormat("en", { year: "numeric", month: "2-di
 const monthLabel = new Intl.DateTimeFormat("ru-RU", { year: "numeric", month: "long", timeZone });
 const visitDate = new Intl.DateTimeFormat("ru-RU", { dateStyle: "short", timeStyle: "medium", timeZone });
 const contacts = Object.keys(contactLabels) as ContactType[];
+const productNames = new Map(products.map(({ sku, title }) => [String(sku), title]));
+
+function visitClicks(visit: Visit) {
+  const labels: string[] = [];
+  function add(label: string, count: number) {
+    labels.push(count > 1 ? `${label} ×${count}` : label);
+  }
+  for (const contact of contacts) {
+    const count = visit.clicks[contact];
+    if (!count) continue;
+    if (contact !== "ozon" || !visit.ozon) {
+      add(contactLabels[contact], count);
+      continue;
+    }
+    for (const [target, clicks] of Object.entries(visit.ozon)) {
+      if (target === "shop") add("Магазин Ozon", clicks);
+      else if (target === "unknown") add("Ozon (без уточнения)", clicks);
+      else add(`Ozon · ${productNames.get(target) ?? `Артикул ${target}`}`, clicks);
+    }
+  }
+  return labels;
+}
 
 function currentMonth() {
   const parts = monthParts.formatToParts(new Date());
@@ -118,22 +142,19 @@ export default function AdminVisits({ onUnauthorized }: { onUnauthorized: () => 
                   <th scope="col">Дата посещения</th>
                   <th scope="col">Страница</th>
                   <th scope="col">Промокод</th>
-                  <th scope="col">Клики по контактам</th>
+                  <th scope="col">Клики по контактам и товарам</th>
                 </tr>
               </thead>
               <tbody>
                 {page.visits.map((visit) => {
-                  const clicks = contacts.flatMap((contact) => {
-                    const count = visit.clicks?.[contact] ?? 0;
-                    return count ? [`${contactLabels[contact]}${count > 1 ? ` ×${count}` : ""}`] : [];
-                  });
+                  const clicks = visitClicks(visit);
                   return (
                     <tr key={visit.id}>
                       <td>{visit.ip ?? "—"}</td>
                       <td><time dateTime={visit.timestamp}>{visitDate.format(new Date(visit.timestamp))}</time></td>
                       <td>{visit.path ?? "—"}</td>
                       <td>{visit.promo ? <code>{visit.promo}</code> : "—"}</td>
-                      <td>{clicks.length ? clicks.join(", ") : "—"}</td>
+                      <td>{clicks.length ? clicks.map((label) => <div key={label}>{label}</div>) : "—"}</td>
                     </tr>
                   );
                 })}

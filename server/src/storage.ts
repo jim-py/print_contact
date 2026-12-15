@@ -114,6 +114,7 @@ export async function initializeDatabase(legacyVisits: string) {
             ADD CONSTRAINT promo_contact_clicks_allowed_contact CHECK (contact IN ('phone', 'telegram', 'vk', 'max', 'ozon'));
         END IF;
       END $$;
+      ALTER TABLE promo_contact_clicks ADD COLUMN IF NOT EXISTS ozon_target text;
       CREATE INDEX IF NOT EXISTS promo_contact_clicks_visit_idx ON promo_contact_clicks (visit_id, contact);
       CREATE TABLE IF NOT EXISTS admin_sessions (
         token_hash text PRIMARY KEY,
