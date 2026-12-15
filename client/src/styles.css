@@ -632,6 +632,7 @@ html:has(.examples[open]) {
 
 .examples[open] {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
   width: 100%;
   max-width: none;
@@ -656,10 +657,12 @@ html:has(.examples[open]) {
 }
 
 .examples header strong {
+  margin-right: auto;
   font: 400 clamp(18px, 3vw, 26px)/1.15 var(--font-display);
 }
 
-.examples button {
+.examples header button,
+.examples footer > button {
   flex: 0 0 44px;
   height: 44px;
   border: 1px solid var(--border);
@@ -668,15 +671,39 @@ html:has(.examples[open]) {
   color: var(--accent-strong);
   font: 26px/1 var(--font-display);
   cursor: pointer;
+  transition: background-color 160ms ease, transform 160ms ease;
 }
 
-.examples button:hover {
+.examples header button:hover,
+.examples footer > button:hover {
   background: var(--accent-muted);
 }
 
+.examples button:active {
+  transform: scale(.93);
+}
+
 .example-stage {
+  display: flex;
   min-width: 0;
   min-height: 0;
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+.example-stage::-webkit-scrollbar {
+  display: none;
+}
+
+.example-slide {
+  flex: 0 0 100%;
+  min-width: 0;
+  height: 100%;
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
+  padding-inline: clamp(4px, 1vw, 16px);
 }
 
 .example-stage :is(img, video) {
@@ -686,8 +713,8 @@ html:has(.examples[open]) {
   object-fit: contain;
 }
 
-.example-stage img {
-  touch-action: pan-y pinch-zoom;
+.example-stage video {
+  cursor: pointer;
 }
 
 .examples footer {
@@ -698,10 +725,94 @@ html:has(.examples[open]) {
 }
 
 .examples small {
-  display: block;
-  margin-top: 4px;
+  white-space: nowrap;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
+}
+
+.example-details {
+  flex: 1;
+  min-width: 0;
+}
+
+.example-details span {
+  display: block;
+}
+
+.example-dots {
+  display: flex;
+  justify-content: center;
+  margin-top: 3px;
+}
+
+.example-dots button {
+  display: grid;
+  place-items: center;
+  flex: 0 1 24px;
+  min-width: 0;
+  height: 28px;
+  border: none;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.example-dots button::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--control-border);
+  opacity: .46;
+  transition: transform 200ms ease, opacity 200ms ease, background-color 200ms ease;
+}
+
+.example-dots button:hover::before,
+.example-dots button[aria-current="true"]::before {
+  background: var(--accent-strong);
+  opacity: 1;
+  transform: scale(1.4);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .example-stage {
+    scroll-behavior: smooth;
+  }
+
+  .examples[open] {
+    animation: gallery-open 220ms ease-out;
+  }
+
+  .example-details span {
+    animation: caption-in 200ms ease-out;
+  }
+}
+
+@keyframes gallery-open {
+  from { opacity: 0; transform: scale(.98); }
+}
+
+@keyframes caption-in {
+  from { opacity: 0; transform: translateY(4px); }
+}
+
+@media (max-height: 480px) and (orientation: landscape) {
+  .examples header,
+  .examples footer {
+    padding-block: 2px;
+  }
+
+  .example-details {
+    display: flex;
+    align-items: center;
+    justify-content: space-evenly;
+    gap: 8px;
+  }
+
+  .example-dots {
+    flex: 0 1 45%;
+    margin: 0;
+  }
 }
 
 .product-grid {

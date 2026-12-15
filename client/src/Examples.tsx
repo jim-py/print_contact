@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 type Example = { file: string; caption: string };
 
@@ -44,14 +44,54 @@ export const examples = {
   ]
 };
 
+function ExampleVideo({ item, active }: { item: Example; active: boolean }) {
+  const video = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    const player = video.current;
+    if (!player) return;
+    if (!active) {
+      player.pause();
+      return;
+    }
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      player.muted = true;
+      void player.play().catch(() => {
+        // A tap can start playback if the browser blocks autoplay.
+      });
+    }
+    return () => player.pause();
+  }, [active]);
+
+  function togglePlayback() {
+    const player = video.current;
+    if (!player) return;
+    if (player.paused) void player.play().catch(() => undefined);
+    else player.pause();
+  }
+
+  return (
+    <video ref={video} playsInline muted loop preload="metadata"
+      role="button" tabIndex={0} aria-label={`${item.caption} — воспроизвести или приостановить`}
+      src={`/examples/${item.file}`} onClick={togglePlayback}
+      onKeyDown={(event) => {
+        if (event.key !== " " && event.key !== "Enter") return;
+        event.preventDefault();
+        togglePlayback();
+      }} />
+  );
+}
+
 export function Examples({ title, items }: { title: string; items: Example[] }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const swipe = useRef<{ x: number; y: number } | null>(null);
+  const track = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState<number | null>(null);
-  const current = index === null ? null : items[index];
 
-  function move(step: number) {
-    setIndex((previous) => previous === null ? null : (previous + step + items.length) % items.length);
+  function showSlide(position: number) {
+    const element = track.current;
+    if (!element) return;
+    const next = (position + items.length) % items.length;
+    element.scrollTo({ left: next * element.clientWidth });
   }
 
   return (
@@ -65,37 +105,51 @@ export function Examples({ title, items }: { title: string; items: Example[] }) 
       </button>
       <dialog className="examples" ref={dialog} aria-label={title} onClose={() => setIndex(null)}
         onKeyDown={(event) => {
-          if (event.target instanceof HTMLVideoElement) return;
-          if (event.key === "ArrowLeft") move(-1);
-          if (event.key === "ArrowRight") move(1);
+          if (index === null) return;
+          if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+          event.preventDefault();
+          showSlide(index + (event.key === "ArrowLeft" ? -1 : 1));
         }}>
         <header>
           <strong>{title}</strong>
+          {index !== null && <small>{index + 1} / {items.length}</small>}
           <button type="button" aria-label="Закрыть" onClick={() => dialog.current?.close()}>×</button>
         </header>
-        <div className="example-stage"
-          onTouchStart={({ touches }) => {
-            swipe.current = touches.length === 1 ? { x: touches[0].clientX, y: touches[0].clientY } : null;
-          }}
-          onTouchEnd={({ changedTouches }) => {
-            if (!swipe.current) return;
-            const dx = changedTouches[0].clientX - swipe.current.x;
-            const dy = changedTouches[0].clientY - swipe.current.y;
-            swipe.current = null;
-            if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy)) move(dx < 0 ? 1 : -1);
-          }}>
-          {current && (current.file.endsWith(".mp4")
-            ? <video key={current.file} controls playsInline preload="metadata" aria-label={current.caption}
-                onTouchStart={(event) => event.stopPropagation()} src={`/examples/${current.file}`} />
-            : <img src={`/examples/${current.file}`} alt={current.caption} />)}
-        </div>
-        <footer>
-          <button type="button" aria-label="Предыдущий пример" onClick={() => move(-1)}>‹</button>
-          <div aria-live="polite">
-            {current && index !== null && <>{current.caption}<small>{index + 1} / {items.length}</small></>}
-          </div>
-          <button type="button" aria-label="Следующий пример" onClick={() => move(1)}>›</button>
-        </footer>
+        {index !== null && (
+          <>
+            <div className="example-stage" ref={track} role="group" aria-label="Примеры работ"
+              onScroll={({ currentTarget }) => {
+                const { scrollLeft, clientWidth } = currentTarget;
+                if (!clientWidth) return;
+                const nearest = Math.round(scrollLeft / clientWidth);
+                setIndex(Math.max(0, Math.min(nearest, items.length - 1)));
+              }}>
+              {items.map((item, position) => (
+                <div className="example-slide" key={item.file} inert={position !== index}>
+                  {Math.abs(position - index) <= 1 && (item.file.endsWith(".mp4")
+                    ? <ExampleVideo item={item} active={position === index} />
+                    : <img src={`/examples/${item.file}`} alt={item.caption} draggable={false} />)}
+                </div>
+              ))}
+            </div>
+            <footer>
+              <button type="button" aria-label="Предыдущий пример" onClick={() => showSlide(index - 1)}>‹</button>
+              <div className="example-details">
+                <div aria-live="polite" aria-atomic="true">
+                  <span key={index}>{items[index].caption}</span>
+                </div>
+                <div className="example-dots" role="group" aria-label="Выбор примера">
+                  {items.map((item, position) => (
+                    <button type="button" key={item.file} aria-current={position === index}
+                      aria-label={`${position + 1}. ${item.caption}${item.file.endsWith(".mp4") ? ", видео" : ""}`}
+                      onClick={() => showSlide(position)} />
+                  ))}
+                </div>
+              </div>
+              <button type="button" aria-label="Следующий пример" onClick={() => showSlide(index + 1)}>›</button>
+            </footer>
+          </>
+        )}
       </dialog>
     </>
   );
