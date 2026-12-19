@@ -1,4 +1,5 @@
 import { memo, useEffect, useRef, useState } from "react";
+import { readGallery, thumbnail } from "./galleryRead";
 
 type Photo = { id: string; name: string };
 type Duplicate = { file: File; match: string };
@@ -7,7 +8,10 @@ type Failure = { file: File; message: string };
 async function api(token: string, path = "", init?: RequestInit) {
   const headers = new Headers(init?.headers);
   headers.set("Authorization", "Bearer " + token);
-  const response = await fetch("/api/photos" + path, { ...init, headers });
+  const url = "/api/photos" + path;
+  const response = init?.method
+    ? await fetch(url, { ...init, headers })
+    : await readGallery(url, headers, init?.signal);
   if (response.status === 413) throw new Error("Файл слишком большой для сервера.");
   if (!response.ok && response.status !== 409) {
     throw new Error((await response.json().catch(() => null))?.error || "Нет ответа от сервера.");
@@ -24,8 +28,8 @@ const Picture = memo(function Picture({ token, photo, full = false }: { token: s
     let src = "";
     async function load() {
       try {
-        const response = await api(token, "/" + photo.id + (full ? "?original=1" : ""), { signal });
-        const blob = await response.blob();
+        const read = async () => (await api(token, "/" + photo.id + (full ? "?original=1" : ""), { signal })).blob();
+        const blob = await (full ? read() : thumbnail(signal, read));
         if (!signal.aborted) {
           src = URL.createObjectURL(blob);
           setUrl(src);
@@ -58,9 +62,10 @@ export default function UploadPage({ token }: { token: string }) {
   useEffect(() => {
     const reload = () => location.reload();
     window.addEventListener("hashchange", reload);
-    api(token).then(r => r.json()).then(rows => { setPhotos(rows); setReady(true); })
-      .catch(e => setError(e.message));
-    return () => window.removeEventListener("hashchange", reload);
+    const controller = new AbortController();
+    api(token, "", { signal: controller.signal }).then(r => r.json()).then(rows => { setPhotos(rows); setReady(true); })
+      .catch(e => { if (!controller.signal.aborted) setError(e.message); });
+    return () => { controller.abort(); window.removeEventListener("hashchange", reload); };
   }, [token]);
   useEffect(() => {
     if (!busy) return;

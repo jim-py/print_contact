@@ -30,7 +30,8 @@ services:
       ADMIN_KEY: ${ADMIN_KEY:-}
       NC_USER: ${NC_USER:-}
       NC_APP_PASSWORD: ${NC_APP_PASSWORD:-}
-      PGHOST: postgres
+      # Another container on this network also answers to "postgres".
+      PGHOST: ${COMPOSE_PROJECT_NAME:-print_contact}-postgres-1
       PGUSER: print_contact
       PGDATABASE: print_contact
       PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
