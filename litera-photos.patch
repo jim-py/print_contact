@@ -1,0 +1,1523 @@
+diff --git a/.env.example b/.env.example
+index 0e9d839..17313fc 100644
+--- a/.env.example
++++ b/.env.example
+@@ -1,3 +1,5 @@
+ # Copy to .env and set both values before running docker compose up.
+ ADMIN_KEY=
+ POSTGRES_PASSWORD=
++NC_USER=
++NC_APP_PASSWORD=
+diff --git a/PHOTOS.md b/PHOTOS.md
+new file mode 100644
+index 0000000..9533386
+--- /dev/null
++++ b/PHOTOS.md
+@@ -0,0 +1,108 @@
++# Пробный запуск приёма фотографий
++
++База патча — 37a6aa8c96c678e9afc427f09d9bcd31dc829bb5. Патч не содержит паролей. Для установки через Git с уже перенесёнными изменениями пропустите применение патча. Новый сервер добавит две таблицы при старте. Старые таблицы остаются на месте.
++
++## 1. Передача с Windows
++
++Откройте PowerShell в папке проекта. Введите пароль SSH только в терминале, если он потребуется.
++
++```powershell
++scp .\litera-photos.patch jim@192.168.0.69:~/litera-photos.patch
++ssh jim@192.168.0.69
++```
++
++## 2. Проверка на Ubuntu
++
++Выполняйте блоки по очереди. При ошибке остановитесь. Если git status показывает собственные изменения, сначала сохраните и сверяйте их отдельно. Ниже предполагается чистая рабочая копия.
++
++```bash
++cd /opt/print_contact
++sudo git status --short
++sudo git rev-parse HEAD
++sudo git apply --check "$HOME/litera-photos.patch"
++```
++
++Если проверка прошла, сохраните копию данных сайта и конфигурации. Не отправляйте файлы с резервными копиями в чат.
++
++```bash
++backup="$HOME/litera-before-photos-$(date +%Y%m%d-%H%M%S)"
++mkdir -m 700 "$backup" &&
++sudo cp -p .env /etc/nginx/sites-enabled/productivum-testing.ru "$backup/" &&
++sudo docker compose exec -T postgres pg_dump -U print_contact -Fc print_contact > "$backup/site.dump" &&
++test -s "$backup/site.dump" &&
++sudo git apply "$HOME/litera-photos.patch"
++echo "$backup"
++```
++
++## 3. Доступ к облаку
++
++Для теста используйте отдельную учётную запись Nextcloud с правом записи и достаточной квотой. Создайте для неё пароль приложения в настройках безопасности Nextcloud. В браузере откройте Nextcloud под этой же учётной записью для прямых переходов из админки. Папку «Литера» можно позже предоставить основной учётной записи через общий доступ.
++
++```bash
++sudo chmod 600 .env
++sudo nano .env
++```
++
++Сохраните существующие параметры. Добавьте две строки, заменив значения реальным логином Nextcloud и паролем приложения. Не используйте отображаемое имя вместо логина.
++
++```dotenv
++NC_USER=login
++NC_APP_PASSWORD=app-password
++```
++
++Проверьте сборку и доступ по HTTPS из одноразового контейнера. Работающие контейнеры пока не перезапускаются. Проверка запрашивает только свойства корневой папки.
++
++```bash
++sudo docker compose config --quiet &&
++sudo docker compose build server client &&
++sudo docker compose run --rm --no-deps -T server node --input-type=module < deploy/check-cloud.mjs
++```
++
++Ожидается `Nextcloud WebDAV HTTP 207`. При 401 проверьте логин и пароль приложения. При сетевой ошибке проверьте доступ контейнера к системному Nginx через host-gateway на порту 443. Не отключайте проверку сертификатов. Не переходите к запуску до успешной проверки.
++
++## 4. Системный Nginx и запуск
++
++В конфигурации /etc/nginx/sites-enabled/productivum-testing.ru внутри блока server с listen 443 рядом с location /api/ добавьте отдельной строкой
++
++```nginx
++include /opt/print_contact/deploy/photos.nginx.conf;
++```
++
++Это меняет лимит только для отправки одного файла. Существующий блок /api/ оставьте на месте.
++
++```bash
++sudo nano /etc/nginx/sites-enabled/productivum-testing.ru
++sudo nginx -t &&
++sudo systemctl reload nginx &&
++sudo docker compose up -d --no-deps server client &&
++sudo docker compose ps
++```
++
++При замене двух контейнеров возможен краткий перерыв. База и Nextcloud не перезапускаются.
++
++## 5. Проверка без клиентских данных
++
++1. В админке откройте «Фотографии», создайте галерею «Тест» без номера заказа. Скопируйте ссылку полностью, включая часть после #. Это ключ доступа. Проверьте, что при пересылке через Ozon он сохраняется.
++2. В приватном окне выберите две разные тестовые фотографии JPEG, одну больше 1 МБ. Проверьте счётчик, открытие фото и повторный вход по ссылке.
++3. Повторно выберите тот же файл, нажмите «Нет, пропустить». Должно остаться два фото. Повторите с «Да, оставить». Должно стать три. Откройте копию и удалите её.
++4. Нажмите «Обновить» в админке. Проверьте папку в Nextcloud, количество и размер оригиналов. Дождитесь сообщения покупателя на Ozon перед закрытием реального заказа.
++5. Закройте ссылку и перезагрузите страницу покупателя. Доступ должен прекратиться. Скачайте папку через Nextcloud. Удалите тестовую папку вручную только после проверки скачивания.
++
++Закрытие необратимо. Оно удаляет записи файлов с миниатюрами в PostgreSQL, оставляя имя, номер заказа и путь в админке. Оригиналы удаляются вручную в облаке. Всегда закрывайте ссылку до ручного изменения папки, иначе счётчик сайта может разойтись с облаком. Восстановление уже открытых на устройстве изображений закрытие не контролирует.
++
++## Откат приложения
++
++Укажите сохранённый путь backup, если открыли новый терминал. Восстановите конфигурацию Nginx до удаления фрагмента include. Команды предполагают, что после установки не было других правок. При ошибке не продолжайте.
++
++```bash
++cd /opt/print_contact
++sudo git apply --reverse --check "$HOME/litera-photos.patch" &&
++sudo cp -p "$backup/productivum-testing.ru" /etc/nginx/sites-enabled/productivum-testing.ru &&
++sudo nginx -t && sudo systemctl reload nginx &&
++sudo git apply --reverse "$HOME/litera-photos.patch" &&
++sudo cp -p "$backup/.env" .env &&
++sudo chmod 600 .env &&
++sudo docker compose up -d --build --no-deps server client
++```
++
++Откат сохраняет новые таблицы и файлы Nextcloud. Не восстанавливайте старый дамп поверх новых данных без отдельного плана восстановления.
+diff --git a/client/src/AdminGalleries.tsx b/client/src/AdminGalleries.tsx
+new file mode 100644
+index 0000000..5f5df4f
+--- /dev/null
++++ b/client/src/AdminGalleries.tsx
+@@ -0,0 +1,88 @@
++import { useCallback, useEffect, useState, type FormEvent } from "react";
++
++type Gallery = {
++  id: string; customer: string; order_number: string; token: string | null;
++  count: number; folder: string; url: string; created_at: string;
++};
++
++const link = (token: string) => location.origin + "/upload#" + token;
++const base = "/api/admin/galleries";
++
++export default function AdminGalleries({ onUnauthorized }: { onUnauthorized: () => void }) {
++  const [rows, setRows] = useState<Gallery[]>([]);
++  const [busy, setBusy] = useState(false);
++  const [error, setError] = useState("");
++  const [selected, setSelected] = useState("");
++  const [copied, setCopied] = useState("");
++  const request = useCallback(async (path = "", init?: RequestInit) => {
++    const response = await fetch(base + path, init);
++    if (response.status === 401) onUnauthorized();
++    if (!response.ok) throw new Error((await response.json().catch(() => null))?.error || "Не удалось обновить галереи.");
++    return response;
++  }, [onUnauthorized]);
++
++  const reload = useCallback(async () => {
++    setRows(await (await request()).json());
++  }, [request]);
++  useEffect(() => { void reload().catch(e => setError(e.message)); }, [reload]);
++
++  async function change(action?: () => Promise<void>) {
++    setBusy(true);
++    setError("");
++    try { await action?.(); await reload(); }
++    catch (e) { setError(e instanceof Error ? e.message : "Ошибка подключения"); }
++    finally { setBusy(false); }
++  }
++
++  function create(event: FormEvent<HTMLFormElement>) {
++    event.preventDefault();
++    const form = event.currentTarget;
++    const values = Object.fromEntries(new FormData(form));
++    void change(async () => {
++      const result = await request("", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(values) });
++      setSelected((await result.json()).token);
++      form.reset();
++    });
++  }
++
++  async function copy(token: string) {
++    setSelected(token);
++    setCopied("");
++    try { await navigator.clipboard.writeText(link(token)); setCopied(token); }
++    catch { setError("Выделите ссылку и скопируйте вручную."); }
++  }
++
++  return <section>
++    <h2>Приём фотографий</h2>
++    <form className="admin-form gallery-form" onSubmit={create}>
++      <label>Имя покупателя<input name="customer" required maxLength={80} placeholder="Анна К." /></label>
++      <label>Заказ Ozon · необязательно<input name="order" maxLength={80} /></label>
++      <button disabled={busy}>Создать ссылку</button>
++    </form>
++    {selected && <div className="created-link">
++      <input aria-label="Ссылка покупателя" readOnly value={link(selected)} onFocus={e => e.currentTarget.select()} />
++      <button onClick={() => copy(selected)}>{copied === selected ? "Скопировано" : "Копировать"}</button>
++    </div>}
++    {error && <p className="admin-error" role="alert">{error}</p>}
++    <div className="gallery-row"><strong>Галереи · {rows.length}</strong>
++      <button disabled={busy} onClick={() => change()}>Обновить</button>
++    </div>
++    {rows.map(g => <article className="gallery-row" key={g.id}>
++      <div><strong>{g.customer}</strong> {g.order_number && "· Ozon " + g.order_number}
++        <small>№ {g.id} · {new Date(g.created_at).toLocaleDateString("ru")} · {g.token ? g.count + " фото" : "Ссылка закрыта"}</small>
++        <a href={g.url} title={g.folder} target="_blank" rel="noreferrer">Папка в Nextcloud ↗</a>
++      </div>
++      {g.token && <>
++        <button disabled={busy} onClick={() => copy(g.token!)}>{copied === g.token ? "Скопировано" : "Копировать ссылку"}</button>
++        <button disabled={busy} onClick={() => {
++          if (confirm("Закрыть ссылку для «" + g.customer + "» навсегда? Покупатель потеряет доступ. Оригиналы останутся в Nextcloud.")) {
++            void change(async () => {
++              await request("/" + g.id, { method: "DELETE" });
++              setSelected("");
++            });
++          }
++        }}>Закрыть</button>
++      </>}
++    </article>)}
++  </section>;
++}
+diff --git a/client/src/AdminPage.tsx b/client/src/AdminPage.tsx
+index bce687e..02eafd6 100644
+--- a/client/src/AdminPage.tsx
++++ b/client/src/AdminPage.tsx
+@@ -1,6 +1,7 @@
+ import { useCallback, useEffect, useState, type FormEvent } from "react";
+ import AdminQrCodes from "./AdminQrCodes";
+ import AdminVisits from "./AdminVisits";
++import AdminGalleries from "./AdminGalleries";
+ 
+ type AuthMode = "setup" | "login";
+ type AdminStatus = "loading" | "key" | "error" | "ready" | AuthMode;
+@@ -27,7 +28,7 @@ async function submitAccessKey(key: string, signal?: AbortSignal) {
+ 
+ export default function AdminPage({ accessKey }: { accessKey: string | null }) {
+   const [status, setStatus] = useState<AdminStatus>("loading");
+-  const [section, setSection] = useState<"visits" | "qr">("visits");
++  const [section, setSection] = useState<"visits" | "qr" | "photos">("visits");
+   const [busy, setBusy] = useState(false);
+   const [error, setError] = useState("");
+   const [createdUsername, setCreatedUsername] = useState("");
+@@ -196,9 +197,12 @@ export default function AdminPage({ accessKey }: { accessKey: string | null }) {
+               <button type="button" aria-pressed={section === "qr"} onClick={() => setSection("qr")}>
+                 QR-коды
+               </button>
++              <button type="button" aria-pressed={section === "photos"} onClick={() => setSection("photos")}>
++                Фотографии
++              </button>
+             </nav>
+             {error && <p className="admin-error" role="alert">{error}</p>}
+-            {section === "visits"
++            {section === "photos" ? <AdminGalleries onUnauthorized={onUnauthorized} /> : section === "visits"
+               ? <AdminVisits onUnauthorized={onUnauthorized} />
+               : <AdminQrCodes onUnauthorized={onUnauthorized} />}
+           </>
+diff --git a/client/src/UploadPage.tsx b/client/src/UploadPage.tsx
+new file mode 100644
+index 0000000..a2379f8
+--- /dev/null
++++ b/client/src/UploadPage.tsx
+@@ -0,0 +1,169 @@
++import { memo, useEffect, useRef, useState } from "react";
++
++type Photo = { id: string; name: string };
++type Duplicate = { file: File; match: string };
++type Failure = { file: File; message: string };
++
++async function api(token: string, path = "", init?: RequestInit) {
++  const headers = new Headers(init?.headers);
++  headers.set("Authorization", "Bearer " + token);
++  const response = await fetch("/api/photos" + path, { ...init, headers });
++  if (response.status === 413) throw new Error("Файл слишком большой для сервера.");
++  if (!response.ok && response.status !== 409) {
++    throw new Error((await response.json().catch(() => null))?.error || "Нет ответа от сервера.");
++  }
++  return response;
++}
++
++const Picture = memo(function Picture({ token, photo, full = false }: { token: string; photo: Photo; full?: boolean }) {
++  const box = useRef<HTMLSpanElement>(null);
++  const [url, setUrl] = useState("");
++  useEffect(() => {
++    const controller = new AbortController();
++    const { signal } = controller;
++    let src = "";
++    async function load() {
++      try {
++        const response = await api(token, "/" + photo.id + (full ? "?original=1" : ""), { signal });
++        const blob = await response.blob();
++        if (!signal.aborted) {
++          src = URL.createObjectURL(blob);
++          setUrl(src);
++        }
++      } catch { if (!signal.aborted) setUrl("error"); }
++    }
++    const observer = new IntersectionObserver(([entry]) => {
++      if (entry.isIntersecting) { observer.disconnect(); void load(); }
++    }, { rootMargin: "200px" });
++    observer.observe(box.current!);
++    return () => { observer.disconnect(); controller.abort(); URL.revokeObjectURL(src); };
++  }, [token, photo.id, full]);
++  return <span ref={box} className="picture">{url === "error" ? "Фото недоступно" :
++    url ? <img src={url} alt={photo.name} /> : "…"}</span>;
++});
++
++export default function UploadPage({ token }: { token: string }) {
++  const [photos, setPhotos] = useState<Photo[]>([]);
++  const [ready, setReady] = useState(false);
++  const [error, setError] = useState("");
++  const [busy, setBusy] = useState(false);
++  const [progress, setProgress] = useState({ done: 0, total: 0 });
++  const [duplicates, setDuplicates] = useState<Duplicate[]>([]);
++  const [failed, setFailed] = useState<Failure[]>([]);
++  const [selected, setSelected] = useState<Photo>();
++  const [notice, setNotice] = useState("");
++  const picker = useRef<HTMLInputElement>(null);
++  const dialog = useRef<HTMLDialogElement>(null);
++
++  useEffect(() => {
++    const reload = () => location.reload();
++    window.addEventListener("hashchange", reload);
++    api(token).then(r => r.json()).then(rows => { setPhotos(rows); setReady(true); })
++      .catch(e => setError(e.message));
++    return () => window.removeEventListener("hashchange", reload);
++  }, [token]);
++  useEffect(() => {
++    if (!busy) return;
++    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };
++    window.addEventListener("beforeunload", warn);
++    return () => window.removeEventListener("beforeunload", warn);
++  }, [busy]);
++
++  async function send(files: File[], keep = false) {
++    if (busy || !files.length) return;
++    setBusy(true);
++    setError("");
++    setNotice("");
++    setProgress({ done: 0, total: files.length });
++    const repeats: Duplicate[] = [];
++    const errors: Failure[] = [];
++    let next = 0;
++    async function worker() {
++      while (next < files.length) {
++        const file = files[next++];
++        try {
++          const response = await api(token, "/upload", {
++            method: "POST", body: file, headers: {
++              "Content-Type": "application/octet-stream", "X-File-Name": encodeURIComponent(file.name),
++              "X-Keep-Duplicate": keep ? "yes" : "no"
++            }
++          });
++          const result = await response.json();
++          if (response.status === 409) repeats.push({ file, match: result.duplicate });
++          else setPhotos(current => [...current, result]);
++        } catch (e) {
++          errors.push({ file, message: e instanceof Error ? e.message : "Ошибка передачи" });
++        } finally {
++          setProgress(p => ({ ...p, done: p.done + 1 }));
++        }
++      }
++    }
++    await Promise.all([worker(), worker()]);
++    setFailed(previous => [...previous, ...errors]);
++    setDuplicates(repeats);
++    setBusy(false);
++    if (!errors.length && !repeats.length) setNotice("Фотографии сохранены. Можно вернуться в чат Ozon.");
++  }
++
++  async function remove(photo: Photo) {
++    if (!confirm("Удалить «" + photo.name + "» из заказа?")) return;
++    setBusy(true);
++    setNotice("");
++    setProgress({ done: 0, total: 0 });
++    setError("");
++    try {
++      await api(token, "/" + photo.id, { method: "DELETE" });
++      setPhotos(current => current.filter(p => p.id !== photo.id));
++      dialog.current?.close();
++    } catch (e) { setError(e instanceof Error ? e.message : "Не удалось удалить фото."); dialog.current?.close(); }
++    finally { setBusy(false); }
++  }
++
++  return <main className="upload">
++    <header><img src="/litera-monogram.webp" alt="" />Литера</header>
++    <h1>Фотографии для печати</h1>
++    {error && <p role="alert" className="admin-error">{error}</p>}
++    {!ready && !error && <p>Открываем галерею…</p>}
++    {ready && <>
++      <section className="upload-box">
++        <p>Выберите фото с устройства. Оригиналы сохранятся без сжатия.</p>
++        <input ref={picker} hidden multiple type="file" accept="image/jpeg,image/png,image/webp" onChange={event => {
++          const files = Array.from(event.target.files ?? []);
++          event.target.value = "";
++          void send(files);
++        }} />
++        <button className="primary" disabled={busy || !!duplicates.length} onClick={() => picker.current?.click()}>＋ Добавить фотографии</button>
++        <small>JPEG, PNG, WebP · до 100 МБ на файл</small>
++        {busy && progress.total > 0 && <div role="status">
++          <progress value={progress.done} max={progress.total} />
++          Проверено {progress.done} из {progress.total}. Не закрывайте страницу.
++        </div>}
++      </section>
++      {!!duplicates.length && <section className="photo-question">
++        <h2>Повторы · {duplicates.length}</h2>
++        <p>Эти фото уже есть в галерее. Сохранить ещё по одной копии?</p>
++        <ul>{duplicates.map(({ file, match }, i) => <li key={i}>{file.name} — совпадает с {match}</li>)}</ul>
++        <button className="primary" onClick={() => { setDuplicates([]); setNotice("Повторы пропущены."); }}>Нет, пропустить</button>{" "}
++        <button onClick={() => { setDuplicates([]); void send(duplicates.map(d => d.file), true); }}>Да, оставить</button>
++      </section>}
++      {!!failed.length && <section className="photo-question" role="alert">
++        <h2>Проверьте загрузку · {failed.length}</h2>
++        <ul>{failed.map(({ file, message }, i) => <li key={i}>{file.name} — {message}</li>)}</ul>
++        <button disabled={busy || !!duplicates.length} onClick={() => { setFailed([]); void send(failed.map(f => f.file)); }}>Повторить</button>
++      </section>}
++      <h2 aria-live="polite">Сохранено фото · {photos.length}</h2>
++      {!failed.length && notice && <p className="photo-success">{notice}</p>}
++      <div className="photo-grid">{photos.map(photo =>
++        <button key={photo.id} aria-label={"Открыть " + photo.name} onClick={() => { setSelected(photo); dialog.current?.showModal(); }}>
++          <Picture photo={photo} token={token} />
++        </button>)}</div>
++      <dialog ref={dialog} onClose={() => setSelected(undefined)}>
++        {selected && <>
++          <div className="gallery-row"><strong>{selected.name}</strong><button onClick={() => dialog.current?.close()}>Закрыть</button></div>
++          <Picture key={selected.id} token={token} photo={selected} full />
++          <button disabled={busy || !!duplicates.length} onClick={() => remove(selected)}>Удалить фото</button>
++        </>}
++      </dialog>
++    </>}
++  </main>;
++}
+diff --git a/client/src/main.tsx b/client/src/main.tsx
+index 3c9d81a..1043128 100644
+--- a/client/src/main.tsx
++++ b/client/src/main.tsx
+@@ -1,10 +1,15 @@
+ import { createRoot } from "react-dom/client";
+ import AdminPage from "./AdminPage";
+ import App from "./App";
++import UploadPage from "./UploadPage";
++import "./photos.css";
+ import "./styles.css";
+ 
+ const root = createRoot(document.getElementById("root")!);
+-if (/^\/admin\/?$/.test(window.location.pathname)) {
++if (/^\/upload\/?$/.test(window.location.pathname)) {
++  document.title = "Фотографии для печати — Литера";
++  root.render(<UploadPage token={window.location.hash.slice(1)} />);
++} else if (/^\/admin\/?$/.test(window.location.pathname)) {
+   const key = new URLSearchParams(window.location.search).get("key");
+   if (key !== null) window.history.replaceState(null, "", "/admin");
+   document.title = "Админка — Литера";
+diff --git a/client/src/photos.css b/client/src/photos.css
+new file mode 100644
+index 0000000..b6f1feb
+--- /dev/null
++++ b/client/src/photos.css
+@@ -0,0 +1,30 @@
++.admin-form.gallery-form { max-width: none; grid-template-columns: repeat(auto-fit,minmax(min(100%,210px),1fr)); align-items: end; }
++.created-link, .gallery-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 16px 0; }
++.gallery-row { border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
++.gallery-row > :first-child { flex: 1 1 190px; min-width: 0; }
++.gallery-row small, .upload small { display: block; color: var(--text-muted); margin: 6px 0; }
++.gallery-row a { color: var(--accent-strong); }
++.created-link input { flex: 1; min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: 12px; }
++.upload { width: min(94%, 820px); margin: auto; padding: 28px 6px 60px; text-align: center; }
++.upload header { font: italic 30px var(--font-display); color: var(--accent); }
++.upload header img { width: 44px; height: 44px; object-fit: contain; vertical-align: middle; margin-right: 10px; }
++.upload h1 { font: 400 clamp(30px,6vw,48px)/1.1 var(--font-display); }
++.upload h2 { font: 400 26px var(--font-display); margin: 28px 0 16px; }
++.upload-box, .photo-question { background: var(--surface-solid); border-radius: 22px; border: 1px solid var(--border); padding: 22px 14px; margin-bottom: 18px; }
++.upload-box p { margin: 0 auto 18px; max-width: 350px; line-height: 1.5; }
++.upload button { min-height: 46px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-solid); color: var(--text); font: inherit; padding: 12px 18px; cursor: pointer; }
++.upload .primary, .admin-form.gallery-form button { background: var(--accent); color: white; }
++.upload button:disabled { opacity: .55; cursor: wait; }
++.upload small { margin-top: 12px; }
++.upload progress { display: block; width: 90%; margin: 18px auto 8px; accent-color: var(--accent); }
++.photo-question ul { text-align: left; max-height: 160px; overflow: auto; overflow-wrap: anywhere; }
++.photo-question h2 { margin-top: 0; }
++.photo-success { color: #276047; }
++.photo-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(28%,132px),1fr)); gap: 8px; }
++.photo-grid button { overflow: hidden; aspect-ratio: 1; padding: 0; }
++.picture { display: grid; place-items: center; height: 100%; width: 100%; background: var(--surface-muted); }
++.picture img { width: 100%; height: 100%; min-height: 0; object-fit: cover; }
++.upload dialog { color: var(--text); width: min(94%,850px); border: none; border-radius: 18px; background: var(--surface-solid); padding: 0 14px 14px; }
++.upload dialog::backdrop { background: #201918cc; }
++.upload dialog .picture { height: 65dvh; margin-bottom: 12px; }
++.upload dialog img { object-fit: contain; }
+diff --git a/deploy/check-cloud.mjs b/deploy/check-cloud.mjs
+new file mode 100644
+index 0000000..86ee00b
+--- /dev/null
++++ b/deploy/check-cloud.mjs
+@@ -0,0 +1,11 @@
++// Run via docker compose run --rm --no-deps -T server node --input-type=module < deploy/check-cloud.mjs
++const { NC_USER: user, NC_APP_PASSWORD: password } = process.env;
++if (!user || !password) throw Error("Set NC_USER and NC_APP_PASSWORD in .env");
++const url = "https://cloud.productivumtesting.ru/remote.php/dav/files/" + encodeURIComponent(user) + "/";
++const result = await fetch(url, {
++  method: "PROPFIND", redirect: "error", signal: AbortSignal.timeout(15000),
++  headers: { Depth: "0", Authorization: "Basic " + Buffer.from(user + ":" + password).toString("base64") }
++});
++await result.body?.cancel();
++console.log("Nextcloud WebDAV HTTP", result.status);
++if (result.status !== 207) process.exitCode = 1;
+diff --git a/deploy/photos.nginx.conf b/deploy/photos.nginx.conf
+new file mode 100644
+index 0000000..1a6a9e3
+--- /dev/null
++++ b/deploy/photos.nginx.conf
+@@ -0,0 +1,10 @@
++# Inside the HTTPS server block for productivumtesting.ru, alongside location /api/.
++location = /api/photos/upload {
++    client_max_body_size 100m;
++    proxy_pass http://127.0.0.1:3001/photos/upload;
++    proxy_set_header Host $host;
++    proxy_set_header X-Real-IP $remote_addr;
++    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
++    proxy_set_header X-Forwarded-Proto https;
++    proxy_read_timeout 300s;
++}
+diff --git a/docker-compose.yml b/docker-compose.yml
+index c5765db..7cfd10b 100644
+--- a/docker-compose.yml
++++ b/docker-compose.yml
+@@ -19,6 +19,8 @@ services:
+       context: ./server
+       dockerfile: Dockerfile
+     container_name: app-server
++    extra_hosts:
++      - "cloud.productivumtesting.ru:host-gateway"
+     restart: always
+     ports:
+       - "127.0.0.1:3001:3001"
+@@ -26,6 +28,8 @@ services:
+       NODE_ENV: production
+       TRUST_PROXY: "true"
+       ADMIN_KEY: ${ADMIN_KEY:-}
++      NC_USER: ${NC_USER:-}
++      NC_APP_PASSWORD: ${NC_APP_PASSWORD:-}
+       PGHOST: postgres
+       PGUSER: print_contact
+       PGDATABASE: print_contact
+diff --git a/server/package-lock.json b/server/package-lock.json
+index 90456c8..40402eb 100644
+--- a/server/package-lock.json
++++ b/server/package-lock.json
+@@ -11,7 +11,8 @@
+         "dotenv": "^16.6.1",
+         "express": "^4.21.2",
+         "pg": "^8.23.1",
+-        "qrcode": "^1.5.4"
++        "qrcode": "^1.5.4",
++        "sharp": "^0.34.5"
+       },
+       "devDependencies": {
+         "@types/express": "^5.0.3",
+@@ -22,6 +23,16 @@
+         "typescript": "^5.9.2"
+       }
+     },
++    "node_modules/@emnapi/runtime": {
++      "version": "1.11.3",
++      "resolved": "https://registry.npmjs.org/@emnapi/runtime/-/runtime-1.11.3.tgz",
++      "integrity": "sha512-Xz4Tpyki7XyrpbUK1jR1AhdAdaXyhhY4lZ3neLodmhpuWfy2PAQN5B46sAiU4liOXGLkHypn/qU+jvfWSCYYLA==",
++      "license": "MIT",
++      "optional": true,
++      "dependencies": {
++        "tslib": "^2.4.0"
++      }
++    },
+     "node_modules/@esbuild/aix-ppc64": {
+       "version": "0.28.2",
+       "resolved": "https://registry.npmjs.org/@esbuild/aix-ppc64/-/aix-ppc64-0.28.2.tgz",
+@@ -464,6 +475,471 @@
+         "node": ">=18"
+       }
+     },
++    "node_modules/@img/colour": {
++      "version": "1.1.0",
++      "resolved": "https://registry.npmjs.org/@img/colour/-/colour-1.1.0.tgz",
++      "integrity": "sha512-Td76q7j57o/tLVdgS746cYARfSyxk8iEfRxewL9h4OMzYhbW4TAcppl0mT4eyqXddh6L/jwoM75mo7ixa/pCeQ==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@img/sharp-darwin-arm64": {
++      "version": "0.34.5",
++      "resolved": "https://registry.npmjs.org/@img/sharp-darwin-arm64/-/sharp-darwin-arm64-0.34.5.tgz",
++      "integrity": "sha512-imtQ3WMJXbMY4fxb/Ndp6HBTNVtWCUI0WdobyheGf5+ad6xX8VIDO8u2xE4qc/fr08CKG/7dDseFtn6M6g/r3w==",
++      "cpu": [
++        "arm64"
++      ],
++      "license": "Apache-2.0",
++      "optional": true,
++      "os": [
++        "darwin"
++      ],
++      "engines": {
++        "node": "^18.17.0 || ^20.3.0 || >=21.0.0"
++      },
++      "funding": {
++        "url": "https://opencollective.com/libvips"
++      },
++      "optionalDependencies": {
++        "@img/sharp-libvips-darwin-arm64": "1.2.4"
++      }
++    },
++    "node_modules/@img/sharp-darwin-x64": {
++      "version": "0.34.5",
++      "resolved": "https://registry.npmjs.org/@img/sharp-darwin-x64/-/sharp-darwin-x64-0.34.5.tgz",
++      "integrity": "sha512-YNEFAF/4KQ/PeW0N+r+aVVsoIY0/qxxikF2SWdp+NRkmMB7y9LBZAVqQ4yhGCm/H3H270OSykqmQMKLBhBJDEw==",
++      "cpu": [
++        "x64"
++      ],
++      "license": "Apache-2.0",
++      "optional": true,
++      "os": [
++        "darwin"
++      ],
++      "engines": {
++        "node": "^18.17.0 || ^20.3.0 || >=21.0.0"
++      },
++      "funding": {
++        "url": "https://opencollective.com/libvips"
++      },
++      "optionalDependencies": {
++        "@img/sharp-libvips-darwin-x64": "1.2.4"
++      }
++    },
++    "node_modules/@img/sharp-libvips-darwin-arm64": {
++      "version": "1.2.4",
++      "resolved": "https://registry.npmjs.org/@img/sharp-libvips-darwin-arm64/-/sharp-libvips-darwin-arm64-1.2.4.tgz",
++      "integrity": "sha512-zqjjo7RatFfFoP0MkQ51jfuFZBnVE2pRiaydKJ1G/rHZvnsrHAOcQALIi9sA5co5xenQdTugCvtb1cuf78Vf4g==",
++      "cpu": [
++        "arm64"
++      ],
++      "license": "LGPL-3.0-or-later",
++      "optional": true,
++      "os": [
++        "darwin"
++      ],
++      "funding": {
++        "url": "https://opencollective.com/libvips"
++      }
++    },
++    "node_modules/@img/sharp-libvips-darwin-x64": {
++      "version": "1.2.4",
++      "resolved": "https://registry.npmjs.org/@img/sharp-libvips-darwin-x64/-/sharp-libvips-darwin-x64-1.2.4.tgz",
++      "integrity": "sha512-1IOd5xfVhlGwX+zXv2N93k0yMONvUlANylbJw1eTah8K/Jtpi15KC+WSiaX/nBmbm2HxRM1gZ0nSdjSsrZbGKg==",
++      "cpu": [
++        "x64"
++      ],
++      "license": "LGPL-3.0-or-later",
++      "optional": true,
++      "os": [
++        "darwin"
++      ],
++      "funding": {
++        "url": "https://opencollective.com/libvips"
++      }
++    },
++    "node_modules/@img/sharp-libvips-linux-arm": {
++      "version": "1.2.4",
++      "resolved": "https://registry.npmjs.org/@img/sharp-libvips-linux-arm/-/sharp-libvips-linux-arm-1.2.4.tgz",
++      "integrity": "sha512-bFI7xcKFELdiNCVov8e44Ia4u2byA+l3XtsAj+Q8tfCwO6BQ8iDojYdvoPMqsKDkuoOo+X6HZA0s0q11ANMQ8A==",
++      "cpu": [
++        "arm"
++      ],
++      "license": "LGPL-3.0-or-later",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "funding": {
++        "url": "https://opencollective.com/libvips"
++      }
++    },
++    "node_modules/@img/sharp-libvips-linux-arm64": {
++      "version": "1.2.4",
++      "resolved": "https://registry.npmjs.org/@img/sharp-libvips-linux-arm64/-/sharp-libvips-linux-arm64-1.2.4.tgz",
++      "integrity": "sha512-excjX8DfsIcJ10x1Kzr4RcWe1edC9PquDRRPx3YVCvQv+U5p7Yin2s32ftzikXojb1PIFc/9Mt28/y+iRklkrw==",
++      "cpu": [
++        "arm64"
++      ],
++      "license": "LGPL-3.0-or-later",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "funding": {
++        "url": "https://opencollective.com/libvips"
++      }
++    },
++    "node_modules/@img/sharp-libvips-linux-ppc64": {
++      "version": "1.2.4",
++      "resolved": "https://registry.npmjs.org/@img/sharp-libvips-linux-ppc64/-/sharp-libvips-linux-ppc64-1.2.4.tgz",
++      "integrity": "sha512-FMuvGijLDYG6lW+b/UvyilUWu5Ayu+3r2d1S8notiGCIyYU/76eig1UfMmkZ7vwgOrzKzlQbFSuQfgm7GYUPpA==",
++      "cpu": [
++        "ppc64"
++      ],
++      "license": "LGPL-3.0-or-later",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "funding": {
++        "url": "https://opencollective.com/libvips"
++      }
++    },
++    "node_modules/@img/sharp-libvips-linux-riscv64": {
++      "version": "1.2.4",
++      "resolved": "https://registry.npmjs.org/@img/sharp-libvips-linux-riscv64/-/sharp-libvips-linux-riscv64-1.2.4.tgz",
++      "integrity": "sha512-oVDbcR4zUC0ce82teubSm+x6ETixtKZBh/qbREIOcI3cULzDyb18Sr/Wcyx7NRQeQzOiHTNbZFF1UwPS2scyGA==",
++      "cpu": [
++        "riscv64"
++      ],
++      "license": "LGPL-3.0-or-later",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "funding": {
++        "url": "https://opencollective.com/libvips"
++      }
++    },
++    "node_modules/@img/sharp-libvips-linux-s390x": {
++      "version": "1.2.4",
++      "resolved": "https://registry.npmjs.org/@img/sharp-libvips-linux-s390x/-/sharp-libvips-linux-s390x-1.2.4.tgz",
++      "integrity": "sha512-qmp9VrzgPgMoGZyPvrQHqk02uyjA0/QrTO26Tqk6l4ZV0MPWIW6LTkqOIov+J1yEu7MbFQaDpwdwJKhbJvuRxQ==",
++      "cpu": [
++        "s390x"
++      ],
++      "license": "LGPL-3.0-or-later",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "funding": {
++        "url": "https://opencollective.com/libvips"
++      }
++    },
++    "node_modules/@img/sharp-libvips-linux-x64": {
++      "version": "1.2.4",
++      "resolved": "https://registry.npmjs.org/@img/sharp-libvips-linux-x64/-/sharp-libvips-linux-x64-1.2.4.tgz",
++      "integrity": "sha512-tJxiiLsmHc9Ax1bz3oaOYBURTXGIRDODBqhveVHonrHJ9/+k89qbLl0bcJns+e4t4rvaNBxaEZsFtSfAdquPrw==",
++      "cpu": [
++        "x64"
++      ],
++      "license": "LGPL-3.0-or-later",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "funding": {
++        "url": "https://opencollective.com/libvips"
++      }
++    },
++    "node_modules/@img/sharp-libvips-linuxmusl-arm64": {
++      "version": "1.2.4",
++      "resolved": "https://registry.npmjs.org/@img/sharp-libvips-linuxmusl-arm64/-/sharp-libvips-linuxmusl-arm64-1.2.4.tgz",
++      "integrity": "sha512-FVQHuwx1IIuNow9QAbYUzJ+En8KcVm9Lk5+uGUQJHaZmMECZmOlix9HnH7n1TRkXMS0pGxIJokIVB9SuqZGGXw==",
++      "cpu": [
++        "arm64"
++      ],
++      "license": "LGPL-3.0-or-later",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "funding": {
++        "url": "https://opencollective.com/libvips"
++      }
++    },
++    "node_modules/@img/sharp-libvips-linuxmusl-x64": {
++      "version": "1.2.4",
++      "resolved": "https://registry.npmjs.org/@img/sharp-libvips-linuxmusl-x64/-/sharp-libvips-linuxmusl-x64-1.2.4.tgz",
++      "integrity": "sha512-+LpyBk7L44ZIXwz/VYfglaX/okxezESc6UxDSoyo2Ks6Jxc4Y7sGjpgU9s4PMgqgjj1gZCylTieNamqA1MF7Dg==",
++      "cpu": [
++        "x64"
++      ],
++      "license": "LGPL-3.0-or-later",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "funding": {
++        "url": "https://opencollective.com/libvips"
++      }
++    },
++    "node_modules/@img/sharp-linux-arm": {
++      "version": "0.34.5",
++      "resolved": "https://registry.npmjs.org/@img/sharp-linux-arm/-/sharp-linux-arm-0.34.5.tgz",
++      "integrity": "sha512-9dLqsvwtg1uuXBGZKsxem9595+ujv0sJ6Vi8wcTANSFpwV/GONat5eCkzQo/1O6zRIkh0m/8+5BjrRr7jDUSZw==",
++      "cpu": [
++        "arm"
++      ],
++      "license": "Apache-2.0",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": "^18.17.0 || ^20.3.0 || >=21.0.0"
++      },
++      "funding": {
++        "url": "https://opencollective.com/libvips"
++      },
++      "optionalDependencies": {
++        "@img/sharp-libvips-linux-arm": "1.2.4"
++      }
++    },
++    "node_modules/@img/sharp-linux-arm64": {
++      "version": "0.34.5",
++      "resolved": "https://registry.npmjs.org/@img/sharp-linux-arm64/-/sharp-linux-arm64-0.34.5.tgz",
++      "integrity": "sha512-bKQzaJRY/bkPOXyKx5EVup7qkaojECG6NLYswgktOZjaXecSAeCWiZwwiFf3/Y+O1HrauiE3FVsGxFg8c24rZg==",
++      "cpu": [
++        "arm64"
++      ],
++      "license": "Apache-2.0",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": "^18.17.0 || ^20.3.0 || >=21.0.0"
++      },
++      "funding": {
++        "url": "https://opencollective.com/libvips"
++      },
++      "optionalDependencies": {
++        "@img/sharp-libvips-linux-arm64": "1.2.4"
++      }
++    },
++    "node_modules/@img/sharp-linux-ppc64": {
++      "version": "0.34.5",
++      "resolved": "https://registry.npmjs.org/@img/sharp-linux-ppc64/-/sharp-linux-ppc64-0.34.5.tgz",
++      "integrity": "sha512-7zznwNaqW6YtsfrGGDA6BRkISKAAE1Jo0QdpNYXNMHu2+0dTrPflTLNkpc8l7MUP5M16ZJcUvysVWWrMefZquA==",
++      "cpu": [
++        "ppc64"
++      ],
++      "license": "Apache-2.0",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": "^18.17.0 || ^20.3.0 || >=21.0.0"
++      },
++      "funding": {
++        "url": "https://opencollective.com/libvips"
++      },
++      "optionalDependencies": {
++        "@img/sharp-libvips-linux-ppc64": "1.2.4"
++      }
++    },
++    "node_modules/@img/sharp-linux-riscv64": {
++      "version": "0.34.5",
++      "resolved": "https://registry.npmjs.org/@img/sharp-linux-riscv64/-/sharp-linux-riscv64-0.34.5.tgz",
++      "integrity": "sha512-51gJuLPTKa7piYPaVs8GmByo7/U7/7TZOq+cnXJIHZKavIRHAP77e3N2HEl3dgiqdD/w0yUfiJnII77PuDDFdw==",
++      "cpu": [
++        "riscv64"
++      ],
++      "license": "Apache-2.0",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": "^18.17.0 || ^20.3.0 || >=21.0.0"
++      },
++      "funding": {
++        "url": "https://opencollective.com/libvips"
++      },
++      "optionalDependencies": {
++        "@img/sharp-libvips-linux-riscv64": "1.2.4"
++      }
++    },
++    "node_modules/@img/sharp-linux-s390x": {
++      "version": "0.34.5",
++      "resolved": "https://registry.npmjs.org/@img/sharp-linux-s390x/-/sharp-linux-s390x-0.34.5.tgz",
++      "integrity": "sha512-nQtCk0PdKfho3eC5MrbQoigJ2gd1CgddUMkabUj+rBevs8tZ2cULOx46E7oyX+04WGfABgIwmMC0VqieTiR4jg==",
++      "cpu": [
++        "s390x"
++      ],
++      "license": "Apache-2.0",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": "^18.17.0 || ^20.3.0 || >=21.0.0"
++      },
++      "funding": {
++        "url": "https://opencollective.com/libvips"
++      },
++      "optionalDependencies": {
++        "@img/sharp-libvips-linux-s390x": "1.2.4"
++      }
++    },
++    "node_modules/@img/sharp-linux-x64": {
++      "version": "0.34.5",
++      "resolved": "https://registry.npmjs.org/@img/sharp-linux-x64/-/sharp-linux-x64-0.34.5.tgz",
++      "integrity": "sha512-MEzd8HPKxVxVenwAa+JRPwEC7QFjoPWuS5NZnBt6B3pu7EG2Ge0id1oLHZpPJdn3OQK+BQDiw9zStiHBTJQQQQ==",
++      "cpu": [
++        "x64"
++      ],
++      "license": "Apache-2.0",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": "^18.17.0 || ^20.3.0 || >=21.0.0"
++      },
++      "funding": {
++        "url": "https://opencollective.com/libvips"
++      },
++      "optionalDependencies": {
++        "@img/sharp-libvips-linux-x64": "1.2.4"
++      }
++    },
++    "node_modules/@img/sharp-linuxmusl-arm64": {
++      "version": "0.34.5",
++      "resolved": "https://registry.npmjs.org/@img/sharp-linuxmusl-arm64/-/sharp-linuxmusl-arm64-0.34.5.tgz",
++      "integrity": "sha512-fprJR6GtRsMt6Kyfq44IsChVZeGN97gTD331weR1ex1c1rypDEABN6Tm2xa1wE6lYb5DdEnk03NZPqA7Id21yg==",
++      "cpu": [
++        "arm64"
++      ],
++      "license": "Apache-2.0",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": "^18.17.0 || ^20.3.0 || >=21.0.0"
++      },
++      "funding": {
++        "url": "https://opencollective.com/libvips"
++      },
++      "optionalDependencies": {
++        "@img/sharp-libvips-linuxmusl-arm64": "1.2.4"
++      }
++    },
++    "node_modules/@img/sharp-linuxmusl-x64": {
++      "version": "0.34.5",
++      "resolved": "https://registry.npmjs.org/@img/sharp-linuxmusl-x64/-/sharp-linuxmusl-x64-0.34.5.tgz",
++      "integrity": "sha512-Jg8wNT1MUzIvhBFxViqrEhWDGzqymo3sV7z7ZsaWbZNDLXRJZoRGrjulp60YYtV4wfY8VIKcWidjojlLcWrd8Q==",
++      "cpu": [
++        "x64"
++      ],
++      "license": "Apache-2.0",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": "^18.17.0 || ^20.3.0 || >=21.0.0"
++      },
++      "funding": {
++        "url": "https://opencollective.com/libvips"
++      },
++      "optionalDependencies": {
++        "@img/sharp-libvips-linuxmusl-x64": "1.2.4"
++      }
++    },
++    "node_modules/@img/sharp-wasm32": {
++      "version": "0.34.5",
++      "resolved": "https://registry.npmjs.org/@img/sharp-wasm32/-/sharp-wasm32-0.34.5.tgz",
++      "integrity": "sha512-OdWTEiVkY2PHwqkbBI8frFxQQFekHaSSkUIJkwzclWZe64O1X4UlUjqqqLaPbUpMOQk6FBu/HtlGXNblIs0huw==",
++      "cpu": [
++        "wasm32"
++      ],
++      "license": "Apache-2.0 AND LGPL-3.0-or-later AND MIT",
++      "optional": true,
++      "dependencies": {
++        "@emnapi/runtime": "^1.7.0"
++      },
++      "engines": {
++        "node": "^18.17.0 || ^20.3.0 || >=21.0.0"
++      },
++      "funding": {
++        "url": "https://opencollective.com/libvips"
++      }
++    },
++    "node_modules/@img/sharp-win32-arm64": {
++      "version": "0.34.5",
++      "resolved": "https://registry.npmjs.org/@img/sharp-win32-arm64/-/sharp-win32-arm64-0.34.5.tgz",
++      "integrity": "sha512-WQ3AgWCWYSb2yt+IG8mnC6Jdk9Whs7O0gxphblsLvdhSpSTtmu69ZG1Gkb6NuvxsNACwiPV6cNSZNzt0KPsw7g==",
++      "cpu": [
++        "arm64"
++      ],
++      "license": "Apache-2.0 AND LGPL-3.0-or-later",
++      "optional": true,
++      "os": [
++        "win32"
++      ],
++      "engines": {
++        "node": "^18.17.0 || ^20.3.0 || >=21.0.0"
++      },
++      "funding": {
++        "url": "https://opencollective.com/libvips"
++      }
++    },
++    "node_modules/@img/sharp-win32-ia32": {
++      "version": "0.34.5",
++      "resolved": "https://registry.npmjs.org/@img/sharp-win32-ia32/-/sharp-win32-ia32-0.34.5.tgz",
++      "integrity": "sha512-FV9m/7NmeCmSHDD5j4+4pNI8Cp3aW+JvLoXcTUo0IqyjSfAZJ8dIUmijx1qaJsIiU+Hosw6xM5KijAWRJCSgNg==",
++      "cpu": [
++        "ia32"
++      ],
++      "license": "Apache-2.0 AND LGPL-3.0-or-later",
++      "optional": true,
++      "os": [
++        "win32"
++      ],
++      "engines": {
++        "node": "^18.17.0 || ^20.3.0 || >=21.0.0"
++      },
++      "funding": {
++        "url": "https://opencollective.com/libvips"
++      }
++    },
++    "node_modules/@img/sharp-win32-x64": {
++      "version": "0.34.5",
++      "resolved": "https://registry.npmjs.org/@img/sharp-win32-x64/-/sharp-win32-x64-0.34.5.tgz",
++      "integrity": "sha512-+29YMsqY2/9eFEiW93eqWnuLcWcufowXewwSNIT6UwZdUUCrM3oFjMWH/Z6/TMmb4hlFenmfAVbpWeup2jryCw==",
++      "cpu": [
++        "x64"
++      ],
++      "license": "Apache-2.0 AND LGPL-3.0-or-later",
++      "optional": true,
++      "os": [
++        "win32"
++      ],
++      "engines": {
++        "node": "^18.17.0 || ^20.3.0 || >=21.0.0"
++      },
++      "funding": {
++        "url": "https://opencollective.com/libvips"
++      }
++    },
+     "node_modules/@types/body-parser": {
+       "version": "1.19.6",
+       "resolved": "https://registry.npmjs.org/@types/body-parser/-/body-parser-1.19.6.tgz",
+@@ -806,6 +1282,15 @@
+         "npm": "1.2.8000 || >= 1.4.16"
+       }
+     },
++    "node_modules/detect-libc": {
++      "version": "2.1.2",
++      "resolved": "https://registry.npmjs.org/detect-libc/-/detect-libc-2.1.2.tgz",
++      "integrity": "sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ==",
++      "license": "Apache-2.0",
++      "engines": {
++        "node": ">=8"
++      }
++    },
+     "node_modules/dijkstrajs": {
+       "version": "1.0.3",
+       "resolved": "https://registry.npmjs.org/dijkstrajs/-/dijkstrajs-1.0.3.tgz",
+@@ -1661,6 +2146,18 @@
+       "integrity": "sha512-YZo3K82SD7Riyi0E1EQPojLz7kpepnSQI9IyPbHHg1XXXevb5dJI7tpyN2ADxGcQbHG7vcyRHk0cbwqcQriUtg==",
+       "license": "MIT"
+     },
++    "node_modules/semver": {
++      "version": "7.8.6",
++      "resolved": "https://registry.npmjs.org/semver/-/semver-7.8.6.tgz",
++      "integrity": "sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==",
++      "license": "ISC",
++      "bin": {
++        "semver": "bin/semver.js"
++      },
++      "engines": {
++        "node": ">=10"
++      }
++    },
+     "node_modules/send": {
+       "version": "0.19.2",
+       "resolved": "https://registry.npmjs.org/send/-/send-0.19.2.tgz",
+@@ -1727,6 +2224,50 @@
+       "integrity": "sha512-E5LDX7Wrp85Kil5bhZv46j8jOeboKq5JMmYM3gVGdGH8xFpPWXUMsNrlODCrkoxMEeNi/XZIwuRvY4XNwYMJpw==",
+       "license": "ISC"
+     },
++    "node_modules/sharp": {
++      "version": "0.34.5",
++      "resolved": "https://registry.npmjs.org/sharp/-/sharp-0.34.5.tgz",
++      "integrity": "sha512-Ou9I5Ft9WNcCbXrU9cMgPBcCK8LiwLqcbywW3t4oDV37n1pzpuNLsYiAV8eODnjbtQlSDwZ2cUEeQz4E54Hltg==",
++      "hasInstallScript": true,
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@img/colour": "^1.0.0",
++        "detect-libc": "^2.1.2",
++        "semver": "^7.7.3"
++      },
++      "engines": {
++        "node": "^18.17.0 || ^20.3.0 || >=21.0.0"
++      },
++      "funding": {
++        "url": "https://opencollective.com/libvips"
++      },
++      "optionalDependencies": {
++        "@img/sharp-darwin-arm64": "0.34.5",
++        "@img/sharp-darwin-x64": "0.34.5",
++        "@img/sharp-libvips-darwin-arm64": "1.2.4",
++        "@img/sharp-libvips-darwin-x64": "1.2.4",
++        "@img/sharp-libvips-linux-arm": "1.2.4",
++        "@img/sharp-libvips-linux-arm64": "1.2.4",
++        "@img/sharp-libvips-linux-ppc64": "1.2.4",
++        "@img/sharp-libvips-linux-riscv64": "1.2.4",
++        "@img/sharp-libvips-linux-s390x": "1.2.4",
++        "@img/sharp-libvips-linux-x64": "1.2.4",
++        "@img/sharp-libvips-linuxmusl-arm64": "1.2.4",
++        "@img/sharp-libvips-linuxmusl-x64": "1.2.4",
++        "@img/sharp-linux-arm": "0.34.5",
++        "@img/sharp-linux-arm64": "0.34.5",
++        "@img/sharp-linux-ppc64": "0.34.5",
++        "@img/sharp-linux-riscv64": "0.34.5",
++        "@img/sharp-linux-s390x": "0.34.5",
++        "@img/sharp-linux-x64": "0.34.5",
++        "@img/sharp-linuxmusl-arm64": "0.34.5",
++        "@img/sharp-linuxmusl-x64": "0.34.5",
++        "@img/sharp-wasm32": "0.34.5",
++        "@img/sharp-win32-arm64": "0.34.5",
++        "@img/sharp-win32-ia32": "0.34.5",
++        "@img/sharp-win32-x64": "0.34.5"
++      }
++    },
+     "node_modules/side-channel": {
+       "version": "1.1.1",
+       "resolved": "https://registry.npmjs.org/side-channel/-/side-channel-1.1.1.tgz",
+@@ -1852,6 +2393,13 @@
+         "node": ">=0.6"
+       }
+     },
++    "node_modules/tslib": {
++      "version": "2.9.1",
++      "resolved": "https://registry.npmjs.org/tslib/-/tslib-2.9.1.tgz",
++      "integrity": "sha512-a4Ux9VKuIMHsOS7ENbEq6hK2ZGYIT27Rtl0E4eD9KqwxhKiQeMZE/9xb3IdYwWaSOyIBQLExhQgXDTYoiCxnWA==",
++      "license": "0BSD",
++      "optional": true
++    },
+     "node_modules/tsx": {
+       "version": "4.23.12",
+       "resolved": "https://registry.npmjs.org/tsx/-/tsx-4.23.12.tgz",
+diff --git a/server/package.json b/server/package.json
+index 7287c55..68541f3 100644
+--- a/server/package.json
++++ b/server/package.json
+@@ -10,7 +10,8 @@
+     "dotenv": "^16.6.1",
+     "express": "^4.21.2",
+     "pg": "^8.23.1",
+-    "qrcode": "^1.5.4"
++    "qrcode": "^1.5.4",
++    "sharp": "^0.34.5"
+   },
+   "devDependencies": {
+     "@types/express": "^5.0.3",
+diff --git a/server/src/index.ts b/server/src/index.ts
+index 6e8d5eb..f2482ec 100644
+--- a/server/src/index.ts
++++ b/server/src/index.ts
+@@ -4,6 +4,7 @@ import { appendFile, mkdir } from "node:fs/promises";
+ import path from "node:path";
+ import { fileURLToPath } from "node:url";
+ import { createAdminAuth } from "./admin-auth.js";
++import { galleryAdmin, photos } from "./photos.js";
+ import { promoCode, promos } from "./promos.js";
+ import { initializeDatabase, pool, visitFields } from "./storage.js";
+ 
+@@ -135,6 +136,8 @@ app.post("/contact-click", async (req, res) => {
+ 
+ const adminAuth = createAdminAuth(prepareDatabase, process.env.ADMIN_KEY);
+ app.use("/admin", adminAuth.router);
++app.use("/admin/galleries", adminAuth.requireSession, galleryAdmin);
++app.use("/photos", photos(prepareDatabase));
+ app.use("/admin/promos", adminAuth.requireSession, promos);
+ app.get("/admin/visits", adminAuth.requireSession, async (req, res) => {
+   try {
+diff --git a/server/src/nextcloud.ts b/server/src/nextcloud.ts
+new file mode 100644
+index 0000000..df29d47
+--- /dev/null
++++ b/server/src/nextcloud.ts
+@@ -0,0 +1,43 @@
++import { openAsBlob } from "node:fs";
++
++export const cloud = "https://cloud.productivumtesting.ru";
++
++export class PhotoError extends Error {
++  constructor(public status: number, message: string) { super(message); }
++}
++
++async function dav(method: string, path: string, body?: Blob) {
++  const { NC_USER: user, NC_APP_PASSWORD: password } = process.env;
++  if (!user || !password) throw new PhotoError(503, "Не настроено подключение к Nextcloud.");
++  const url = cloud + "/remote.php/dav/files/" + [user, ...path.split("/")].map(encodeURIComponent).join("/");
++  const response = await fetch(url, {
++    method, body, redirect: "error", signal: AbortSignal.timeout(120000),
++    headers: {
++      Authorization: "Basic " + Buffer.from(user + ":" + password).toString("base64"),
++      ...(method === "PUT" ? { "If-None-Match": "*" } : {})
++    }
++  });
++  const status = response.status;
++  if (method === "GET" && status === 200) return response;
++  await response.body?.cancel();
++  if (method === "MKCOL" && (status === 201 || status === 405)) return response;
++  if (method === "PUT" && status === 201) return response;
++  if (method === "DELETE" && [204, 200, 404].includes(status)) return response;
++  console.error("Nextcloud", method, status);
++  throw new PhotoError(502, "Nextcloud не подтвердил операцию. Проверьте подключение и свободное место.");
++}
++
++export async function makeFolder(folder: string) {
++  let path = "";
++  for (const part of folder.split("/")) {
++    path = path ? path + "/" + part : part;
++    await dav("MKCOL", path);
++  }
++}
++
++export async function putPhoto(path: string, file: string, type: string) {
++  await dav("PUT", path, await openAsBlob(file, { type }));
++}
++
++export const removePhoto = (path: string) => dav("DELETE", path);
++export const readPhoto = (path: string) => dav("GET", path);
+diff --git a/server/src/photos.ts b/server/src/photos.ts
+new file mode 100644
+index 0000000..73381f9
+--- /dev/null
++++ b/server/src/photos.ts
+@@ -0,0 +1,174 @@
++import { Router, type Request, type Response, type RequestHandler } from "express";
++import { randomBytes, createHash, randomUUID } from "node:crypto";
++import { createWriteStream } from "node:fs";
++import { unlink } from "node:fs/promises";
++import { tmpdir } from "node:os";
++import { join } from "node:path";
++import { Readable } from "node:stream";
++import { pipeline } from "node:stream/promises";
++import type { PoolClient } from "pg";
++import sharp from "sharp";
++import { pool } from "./storage.js";
++import { cloud, makeFolder, PhotoError, putPhoto, readPhoto, removePhoto } from "./nextcloud.js";
++
++type Gallery = { id: string; folder: string };
++const unavailable = () => new PhotoError(404, "Ссылка закрыта или недействительна.");
++function route(handler: (req: Request, res: Response) => Promise<void>): RequestHandler {
++  return (req, res) => {
++    res.set({ "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" });
++    handler(req, res).catch(error => {
++      if (res.headersSent) return res.destroy();
++      if (error instanceof PhotoError) return res.status(error.status).json({ error: error.message });
++      console.error("Gallery request failed", error.code ?? error.cause?.code ?? error.name);
++      res.status(503).json({ error: "Не удалось выполнить операцию. Обновите страницу и проверьте результат." });
++    });
++  };
++}
++
++async function transaction<T>(work: (db: PoolClient) => Promise<T>) {
++  const db = await pool.connect();
++  try {
++    await db.query("BEGIN");
++    const result = await work(db);
++    await db.query("COMMIT");
++    return result;
++  } catch (error) {
++    await db.query("ROLLBACK");
++    throw error;
++  } finally { db.release(); }
++}
++
++function safeName(name: string) {
++  return name.normalize("NFC").replace(/[^\p{L}\p{N} _()-]/gu, "_").trim().slice(0, 48) || "Фото";
++}
++
++export const galleryAdmin = Router();
++
++galleryAdmin.get("/", route(async (_req, res) => {
++  const { rows } = await pool.query(`
++    SELECT g.*, count(f.id)::int AS count FROM photo_galleries g
++    LEFT JOIN photo_files f ON g.id=f.gallery_id GROUP BY g.id ORDER BY g.id DESC`);
++  res.json(rows.map(g => ({ ...g, url: cloud + "/apps/files/?dir=" + encodeURIComponent("/" + g.folder) })));
++}));
++
++galleryAdmin.post("/", route(async (req, res) => {
++  const customer = typeof req.body?.customer === "string" ? req.body.customer.trim() : "";
++  const order = typeof req.body?.order === "string" ? req.body.order.trim() : "";
++  if (!customer || customer.length > 80 || order.length > 80) throw new PhotoError(400, "Проверьте имя и номер заказа.");
++  const token = randomBytes(32).toString("base64url");
++  await transaction(async db => {
++    const { rows: [g] } = await db.query(`
++      INSERT INTO photo_galleries(customer, order_number, token, folder) VALUES ($1,$2,$3,'')
++      RETURNING id, to_char(created_at AT TIME ZONE 'Europe/Moscow','YYYY-MM-DD') AS day`, [customer, order, token]);
++    const folder = "Литера/Фотографии/" + g.day + "/" + g.id + " — " + safeName(customer);
++    await makeFolder(folder);
++    await db.query("UPDATE photo_galleries SET folder=$1 WHERE id=$2", [folder, g.id]);
++  });
++  res.status(201).json({ token });
++}));
++
++// Closing revokes the link and removes previews. The owner manages originals in Nextcloud.
++galleryAdmin.delete("/:id", route(async (req, res) => {
++  if (!/^\d{1,18}$/.test(String(req.params.id))) throw unavailable();
++  await transaction(async db => {
++    await db.query("UPDATE photo_galleries SET token=NULL WHERE id=$1", [req.params.id]);
++    await db.query("DELETE FROM photo_files WHERE gallery_id=$1", [req.params.id]);
++  });
++  res.sendStatus(204);
++}));
++
++const maxBytes = 100 * 1024 * 1024;
++let active = 0;
++async function receive(req: Request, file: string) {
++  if (!req.is("application/octet-stream")) throw new PhotoError(415, "Ожидается файл фотографии.");
++  const length = Number(req.get("content-length"));
++  if (!Number.isSafeInteger(length) || length < 1 || length > maxBytes) {
++    throw new PhotoError(413, "Один файл должен быть от 1 байта до 100 МБ.");
++  }
++  const hash = createHash("sha256");
++  req.on("data", chunk => hash.update(chunk));
++  await pipeline(req, createWriteStream(file, { flags: "wx", mode: 0o600 }));
++  try {
++    const image = sharp(file, { limitInputPixels: 120000000, failOn: "error" });
++    const { format, pages } = await image.metadata();
++    if (!["jpeg", "png", "webp"].includes(format ?? "") || (pages ?? 1) > 1) throw new Error();
++    const preview = await image.rotate().resize(360, 360, { fit: "inside", withoutEnlargement: true }).webp().toBuffer();
++    return { format, preview, digest: hash.digest("hex") };
++  } catch {
++    throw new PhotoError(415, "Не удалось прочитать фото. Поддерживаются JPEG, PNG и WebP до 120 Мп.");
++  }
++}
++
++async function lockGallery(db: PoolClient, g: Gallery) {
++  const result = await db.query("SELECT id FROM photo_galleries WHERE id=$1 AND token IS NOT NULL FOR UPDATE", [g.id]);
++  if (!result.rowCount) throw unavailable();
++}
++
++async function upload(req: Request, res: Response, g: Gallery) {
++  let name: string;
++  try { name = decodeURIComponent(req.get("X-File-Name") ?? ""); }
++  catch { throw new PhotoError(400, "Некорректное имя файла."); }
++  if (!name || name.length > 255 || /[\x00-\x1f]/.test(name)) throw new PhotoError(400, "Проверьте имя файла.");
++  if (active >= 6) throw new PhotoError(429, "Сервер занят. Повторите попытку.");
++  const id = randomUUID();
++  const file = join(tmpdir(), "litera-" + id);
++  active++;
++  try {
++    const { format, preview, digest } = await receive(req, file);
++    const stored = safeName(name.replace(/\.[^.]*$/, "")) + "-" + id + "." + (format === "jpeg" ? "jpg" : format);
++    const result = await transaction(async db => {
++      await lockGallery(db, g);
++      const { rows: [match] } = await db.query("SELECT name FROM photo_files WHERE gallery_id=$1 AND digest=$2 LIMIT 1", [g.id, digest]);
++      if (match && req.get("X-Keep-Duplicate") !== "yes") return { duplicate: match.name };
++      await db.query("INSERT INTO photo_files(id,gallery_id,name,stored,digest,preview) VALUES ($1,$2,$3,$4,$5,$6)",
++        [id, g.id, name, stored, digest, preview]);
++      await putPhoto(g.folder + "/" + stored, file, "image/" + format);
++      return { id, name };
++    });
++    res.status("duplicate" in result ? 409 : 201).json(result);
++  } finally {
++    active--;
++    await unlink(file).catch(() => {});
++  }
++}
++
++export function photos(prepare: () => Promise<void>) {
++  const router = Router();
++  function authorized(handler: (req: Request, res: Response, g: Gallery) => Promise<void>) {
++    return route(async (req, res) => {
++      const token = /^Bearer ([\w-]{43})$/.exec(req.get("Authorization") ?? "")?.[1];
++      if (!token) throw unavailable();
++      await prepare();
++      const { rows: [g] } = await pool.query<Gallery>("SELECT id,folder FROM photo_galleries WHERE token=$1", [token]);
++      if (!g) throw unavailable();
++      if (req.params.id && !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(String(req.params.id))) throw unavailable();
++      await handler(req, res, g);
++    });
++  }
++  router.get("/", authorized(async (_req, res, g) => {
++    const { rows } = await pool.query("SELECT id,name FROM photo_files WHERE gallery_id=$1 ORDER BY created_at,id", [g.id]);
++    res.json(rows);
++  }));
++  router.post("/upload", authorized(upload));
++  router.get("/:id", authorized(async (req, res, g) => {
++    const { rows: [photo] } = await pool.query("SELECT preview,stored FROM photo_files WHERE gallery_id=$1 AND id=$2", [g.id, req.params.id]);
++    if (!photo) throw unavailable();
++    if (req.query.original !== "1") {
++      res.type("image/webp").send(photo.preview);
++      return;
++    }
++    const original = await readPhoto(g.folder + "/" + photo.stored);
++    if (!original.body) throw unavailable();
++    res.type(photo.stored.split(".").pop());
++    await pipeline(Readable.fromWeb(original.body as import("node:stream/web").ReadableStream), res);
++  }));
++  router.delete("/:id", authorized(async (req, res, g) => {
++    await transaction(async db => {
++      await lockGallery(db, g);
++      const { rows: [photo] } = await db.query("DELETE FROM photo_files WHERE gallery_id=$1 AND id=$2 RETURNING stored", [g.id, req.params.id]);
++      if (photo) await removePhoto(g.folder + "/" + photo.stored);
++    });
++    res.sendStatus(204);
++  }));
++  return router;
++}
+diff --git a/server/src/storage.ts b/server/src/storage.ts
+index 743916f..e4d007f 100644
+--- a/server/src/storage.ts
++++ b/server/src/storage.ts
+@@ -89,6 +89,24 @@ export async function initializeDatabase(legacyVisits: string) {
+         legacy_key text UNIQUE
+       );
+       CREATE INDEX IF NOT EXISTS visits_recent_idx ON visits (visited_at DESC, id DESC);
++      CREATE TABLE IF NOT EXISTS photo_galleries (
++        id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
++        customer text NOT NULL,
++        order_number text NOT NULL,
++        token text UNIQUE,
++        folder text NOT NULL,
++        created_at timestamptz NOT NULL DEFAULT now()
++      );
++      CREATE TABLE IF NOT EXISTS photo_files (
++        id uuid PRIMARY KEY,
++        gallery_id bigint NOT NULL REFERENCES photo_galleries(id),
++        name text NOT NULL,
++        stored text NOT NULL,
++        digest text NOT NULL,
++        preview bytea NOT NULL,
++        created_at timestamptz NOT NULL DEFAULT now()
++      );
++      CREATE INDEX IF NOT EXISTS gallery_duplicates ON photo_files(gallery_id,digest);
+       CREATE TABLE IF NOT EXISTS promo_codes (
+         code text PRIMARY KEY,
+         created_at timestamptz NOT NULL DEFAULT now()
+diff --git a/server/test/photos.test.mjs b/server/test/photos.test.mjs
+new file mode 100644
+index 0000000..1e68e1c
+--- /dev/null
++++ b/server/test/photos.test.mjs
+@@ -0,0 +1,81 @@
++// Run with node --import tsx --test test/photos.test.mjs against a disposable PostgreSQL database.
++import test from "node:test";
++import assert from "node:assert/strict";
++import { once } from "node:events";
++import express from "express";
++import sharp from "sharp";
++import { pool, initializeDatabase } from "../src/storage.ts";
++import { galleryAdmin, photos } from "../src/photos.ts";
++
++test("gallery lifecycle with PostgreSQL and a WebDAV double", async t => {
++  assert.equal(process.env.PGDATABASE, "litera_photos_test");
++  assert.equal(process.env.PGHOST, "127.0.0.1");
++  const files = new Map();
++  process.env.NC_USER = "test";
++  process.env.NC_APP_PASSWORD = "test";
++  const request = global.fetch;
++  let offline = false;
++  t.mock.method(global, "fetch", async (url, opts) => {
++    assert.match(url, /^https:\/\/cloud\.productivumtesting\.ru\/remote.php\/dav\/files\/test\//);
++    if (offline) return new Response(null, { status: 507 });
++    if (opts.method === "GET") return new Response(files.get(url));
++    if (opts.method === "PUT") {
++      assert(!files.has(url));
++      files.set(url, Buffer.from(await opts.body.arrayBuffer()));
++    }
++    if (opts.method === "DELETE") {
++      assert(files.delete(url));
++      return new Response(null, { status: 204 });
++    }
++    return new Response(null, { status: 201 });
++  });
++  t.after(() => pool.end());
++  await initializeDatabase("unused-test-legacy.log");
++  const app = express();
++  app.use(express.json());
++  app.use("/admin", galleryAdmin);
++  app.use("/photos", photos(async () => {}));
++  const server = app.listen(0, "127.0.0.1");
++  t.after(() => server.close());
++  await once(server, "listening");
++  const call = (path, token, method = "GET", body, headers) => request("http://127.0.0.1:" + server.address().port + path,
++    { method, body, headers: { Authorization: "Bearer " + token, ...headers } });
++  const create = async () => {
++    const res = await call("/admin", "", "POST", JSON.stringify({ customer: "Анна / К." }), { "Content-Type": "application/json" });
++    assert.equal(res.status, 201);
++    return (await res.json()).token;
++  };
++  const token = await create();
++  const other = await create();
++  const list = async () => (await call("/photos", token)).json();
++  const photo = await sharp({ create: { width: 40, height: 50, channels: 3, background: "red" } }).jpeg().toBuffer();
++  const upload = (keep = false, body = photo) => call("/photos/upload", token, "POST", body,
++    { "X-File-Name": encodeURIComponent("Я.jpg"), "Content-Type": "application/octet-stream", "X-Keep-Duplicate": keep ? "yes" : "no" });
++  assert.equal((await call("/photos", "bad")).status, 404);
++  assert.equal((await upload(false, Buffer.from("invalid"))).status, 415);
++  offline = true;
++  assert.equal((await upload()).status, 502);
++  assert.deepEqual(await list(), []);
++  offline = false;
++  const results = await Promise.all([upload(), upload()]);
++  assert.deepEqual(results.map(r => r.status).sort(), [201, 409]);
++  assert.equal(files.size, 1);
++  assert.equal((await upload(true)).status, 201);
++  assert.equal(files.size, 2);
++  const rows = await list();
++  assert.equal(rows.length, 2);
++  const path = "/photos/" + rows[0].id;
++  assert.equal((await call(path, other)).status, 404);
++  assert.equal((await call(path, token)).headers.get("content-type"), "image/webp");
++  assert.deepEqual(Buffer.from(await (await call(path + "?original=1", token)).arrayBuffer()), photo);
++  assert.equal((await call(path, other, "DELETE")).status, 204);
++  assert.equal(files.size, 2);
++  assert.equal((await call(path, token, "DELETE")).status, 204);
++  assert.equal(files.size, 1);
++  const galleries = await (await call("/admin")).json();
++  const gallery = galleries.find(g => g.token === token);
++  assert.equal(gallery.count, 1);
++  assert.equal((await call("/admin/" + gallery.id, "", "DELETE")).status, 204);
++  assert.equal((await call("/photos", token)).status, 404);
++  assert.equal(files.size, 1);
++});

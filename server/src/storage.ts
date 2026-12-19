@@ -89,6 +89,24 @@ export async function initializeDatabase(legacyVisits: string) {
         legacy_key text UNIQUE
       );
       CREATE INDEX IF NOT EXISTS visits_recent_idx ON visits (visited_at DESC, id DESC);
+      CREATE TABLE IF NOT EXISTS photo_galleries (
+        id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+        customer text NOT NULL,
+        order_number text NOT NULL,
+        token text UNIQUE,
+        folder text NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE TABLE IF NOT EXISTS photo_files (
+        id uuid PRIMARY KEY,
+        gallery_id bigint NOT NULL REFERENCES photo_galleries(id),
+        name text NOT NULL,
+        stored text NOT NULL,
+        digest text NOT NULL,
+        preview bytea NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS gallery_duplicates ON photo_files(gallery_id,digest);
       CREATE TABLE IF NOT EXISTS promo_codes (
         code text PRIMARY KEY,
         created_at timestamptz NOT NULL DEFAULT now()

@@ -1,0 +1,30 @@
+.admin-form.gallery-form { max-width: none; grid-template-columns: repeat(auto-fit,minmax(min(100%,210px),1fr)); align-items: end; }
+.created-link, .gallery-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 16px 0; }
+.gallery-row { border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.gallery-row > :first-child { flex: 1 1 190px; min-width: 0; }
+.gallery-row small, .upload small { display: block; color: var(--text-muted); margin: 6px 0; }
+.gallery-row a { color: var(--accent-strong); }
+.created-link input { flex: 1; min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: 12px; }
+.upload { width: min(94%, 820px); margin: auto; padding: 28px 6px 60px; text-align: center; }
+.upload header { font: italic 30px var(--font-display); color: var(--accent); }
+.upload header img { width: 44px; height: 44px; object-fit: contain; vertical-align: middle; margin-right: 10px; }
+.upload h1 { font: 400 clamp(30px,6vw,48px)/1.1 var(--font-display); }
+.upload h2 { font: 400 26px var(--font-display); margin: 28px 0 16px; }
+.upload-box, .photo-question { background: var(--surface-solid); border-radius: 22px; border: 1px solid var(--border); padding: 22px 14px; margin-bottom: 18px; }
+.upload-box p { margin: 0 auto 18px; max-width: 350px; line-height: 1.5; }
+.upload button { min-height: 46px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-solid); color: var(--text); font: inherit; padding: 12px 18px; cursor: pointer; }
+.upload .primary, .admin-form.gallery-form button { background: var(--accent); color: white; }
+.upload button:disabled { opacity: .55; cursor: wait; }
+.upload small { margin-top: 12px; }
+.upload progress { display: block; width: 90%; margin: 18px auto 8px; accent-color: var(--accent); }
+.photo-question ul { text-align: left; max-height: 160px; overflow: auto; overflow-wrap: anywhere; }
+.photo-question h2 { margin-top: 0; }
+.photo-success { color: #276047; }
+.photo-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(28%,132px),1fr)); gap: 8px; }
+.photo-grid button { overflow: hidden; aspect-ratio: 1; padding: 0; }
+.picture { display: grid; place-items: center; height: 100%; width: 100%; background: var(--surface-muted); }
+.picture img { width: 100%; height: 100%; min-height: 0; object-fit: cover; }
+.upload dialog { color: var(--text); width: min(94%,850px); border: none; border-radius: 18px; background: var(--surface-solid); padding: 0 14px 14px; }
+.upload dialog::backdrop { background: #201918cc; }
+.upload dialog .picture { height: 65dvh; margin-bottom: 12px; }
+.upload dialog img { object-fit: contain; }

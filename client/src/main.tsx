@@ -1,10 +1,15 @@
 import { createRoot } from "react-dom/client";
 import AdminPage from "./AdminPage";
 import App from "./App";
+import UploadPage from "./UploadPage";
+import "./photos.css";
 import "./styles.css";
 
 const root = createRoot(document.getElementById("root")!);
-if (/^\/admin\/?$/.test(window.location.pathname)) {
+if (/^\/upload\/?$/.test(window.location.pathname)) {
+  document.title = "Фотографии для печати — Литера";
+  root.render(<UploadPage token={window.location.hash.slice(1)} />);
+} else if (/^\/admin\/?$/.test(window.location.pathname)) {
   const key = new URLSearchParams(window.location.search).get("key");
   if (key !== null) window.history.replaceState(null, "", "/admin");
   document.title = "Админка — Литера";

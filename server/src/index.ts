@@ -4,6 +4,7 @@ import { appendFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createAdminAuth } from "./admin-auth.js";
+import { galleryAdmin, photos } from "./photos.js";
 import { promoCode, promos } from "./promos.js";
 import { initializeDatabase, pool, visitFields } from "./storage.js";
 
@@ -135,6 +136,8 @@ app.post("/contact-click", async (req, res) => {
 
 const adminAuth = createAdminAuth(prepareDatabase, process.env.ADMIN_KEY);
 app.use("/admin", adminAuth.router);
+app.use("/admin/galleries", adminAuth.requireSession, galleryAdmin);
+app.use("/photos", photos(prepareDatabase));
 app.use("/admin/promos", adminAuth.requireSession, promos);
 app.get("/admin/visits", adminAuth.requireSession, async (req, res) => {
   try {

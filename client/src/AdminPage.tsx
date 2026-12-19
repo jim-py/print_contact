@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import AdminQrCodes from "./AdminQrCodes";
 import AdminVisits from "./AdminVisits";
+import AdminGalleries from "./AdminGalleries";
 
 type AuthMode = "setup" | "login";
 type AdminStatus = "loading" | "key" | "error" | "ready" | AuthMode;
@@ -27,7 +28,7 @@ async function submitAccessKey(key: string, signal?: AbortSignal) {
 
 export default function AdminPage({ accessKey }: { accessKey: string | null }) {
   const [status, setStatus] = useState<AdminStatus>("loading");
-  const [section, setSection] = useState<"visits" | "qr">("visits");
+  const [section, setSection] = useState<"visits" | "qr" | "photos">("visits");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [createdUsername, setCreatedUsername] = useState("");
@@ -196,9 +197,12 @@ export default function AdminPage({ accessKey }: { accessKey: string | null }) {
               <button type="button" aria-pressed={section === "qr"} onClick={() => setSection("qr")}>
                 QR-коды
               </button>
+              <button type="button" aria-pressed={section === "photos"} onClick={() => setSection("photos")}>
+                Фотографии
+              </button>
             </nav>
             {error && <p className="admin-error" role="alert">{error}</p>}
-            {section === "visits"
+            {section === "photos" ? <AdminGalleries onUnauthorized={onUnauthorized} /> : section === "visits"
               ? <AdminVisits onUnauthorized={onUnauthorized} />
               : <AdminQrCodes onUnauthorized={onUnauthorized} />}
           </>

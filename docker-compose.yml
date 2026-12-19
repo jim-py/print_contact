@@ -19,6 +19,8 @@ services:
       context: ./server
       dockerfile: Dockerfile
     container_name: app-server
+    extra_hosts:
+      - "cloud.productivumtesting.ru:host-gateway"
     restart: always
     ports:
       - "127.0.0.1:3001:3001"
@@ -26,6 +28,8 @@ services:
       NODE_ENV: production
       TRUST_PROXY: "true"
       ADMIN_KEY: ${ADMIN_KEY:-}
+      NC_USER: ${NC_USER:-}
+      NC_APP_PASSWORD: ${NC_APP_PASSWORD:-}
       PGHOST: postgres
       PGUSER: print_contact
       PGDATABASE: print_contact
