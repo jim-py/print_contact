@@ -76,6 +76,21 @@ const local: Product[] = products.map(p => ({
   photos: Array.from({length: p.photoCount}, (_, i) => `/products/${p.sku}/${i + 1}.jpg?v=${p.photoVersion}`)
 }));
 
+function descriptionText(html: string) {
+  // Keep the seller's markup inert. Only plain text reaches React.
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  const content = template.content;
+  content.querySelectorAll("script, style, noscript, iframe").forEach(node => node.remove());
+  content.querySelectorAll("br").forEach(node => node.replaceWith("\n"));
+  content.querySelectorAll("p, div, li, h1, h2, h3, h4, h5, h6, ul, ol").forEach(node => {
+    node.before("\n");
+    node.after("\n");
+    if (node.tagName === "LI") node.prepend("• ");
+  });
+  return (content.textContent ?? "").replace(/[ \t]*\n\s*/g, "\n").trim();
+}
+
 function ProductCard({ product, onOpen }: ProductActions & { product: Product }) {
   const { sku, title, price, oldPrice, photos } = product;
   const photoCount = photos.length;
@@ -104,7 +119,7 @@ function ProductCard({ product, onOpen }: ProductActions & { product: Product })
       {product.stock !== undefined && <small>{product.stock ? "В наличии" : "Нет в наличии"}</small>}
       {product.description && <details>
         <summary>Описание</summary>
-        <p>{product.description.replace(/<br\s*\/?\s*>/gi, "\n")}</p>
+        <p>{product.description}</p>
         <small>Артикул продавца · {product.offer}</small>
       </details>}
       <a href={href} target="_blank" rel="noreferrer" onClick={() => onOpen(href)}
@@ -123,7 +138,11 @@ export function ProductsSection({ onOpen }: ProductActions) {
         if (response.status === 204) return setCatalog(local);
         if (!response.ok) throw new Error();
         const rows: Product[] = await response.json();
-        setCatalog(rows.map(p => ({...p, photos: p.photos.map(hash => "/api/products/images/" + hash)})));
+        setCatalog(rows.map(p => ({
+          ...p,
+          description: p.description && descriptionText(p.description),
+          photos: p.photos.map(hash => "/api/products/images/" + hash)
+        })));
       } catch {
         if (!controller.signal.aborted) setCatalog(current => current ?? local);
       }
