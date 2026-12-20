@@ -79,6 +79,18 @@ export async function initializeDatabase(legacyVisits: string) {
     await client.query("BEGIN");
     await client.query("SELECT pg_advisory_xact_lock(hashtext('print_contact_init'))");
     await client.query(`
+      CREATE TABLE IF NOT EXISTS ozon_products (
+        id text PRIMARY KEY, data jsonb NOT NULL,
+        active boolean NOT NULL DEFAULT true, hidden boolean NOT NULL DEFAULT false
+      );
+      CREATE TABLE IF NOT EXISTS ozon_images (
+        hash text PRIMARY KEY, mime text NOT NULL, content bytea NOT NULL,
+        used_at timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE TABLE IF NOT EXISTS ozon_runs (
+        finished timestamptz NOT NULL DEFAULT now(), full_sync boolean NOT NULL,
+        count integer, error text
+      );
       CREATE TABLE IF NOT EXISTS visits (
         id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
         visited_at timestamptz NOT NULL DEFAULT now(),

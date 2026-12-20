@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import products from "./products.json";
 import { Examples, examples } from "./Examples";
 
@@ -67,15 +67,25 @@ export function PriceSection() {
 
 type ProductActions = { onOpen: (href: string) => void };
 
-function ProductCard({ product, onOpen }: ProductActions & { product: typeof products[number] }) {
-  const { sku, title, price, oldPrice, photoCount } = product;
+type Product = {
+  sku: string; title: string; price: number; oldPrice: number; photos: string[];
+  stock?: number; description?: string; offer?: string;
+};
+const local: Product[] = products.map(p => ({
+  ...p, sku: String(p.sku),
+  photos: Array.from({length: p.photoCount}, (_, i) => `/products/${p.sku}/${i + 1}.jpg?v=${p.photoVersion}`)
+}));
+
+function ProductCard({ product, onOpen }: ProductActions & { product: Product }) {
+  const { sku, title, price, oldPrice, photos } = product;
+  const photoCount = photos.length;
   const [photo, setPhoto] = useState(1);
   const href = `https://www.ozon.ru/product/${sku}/`;
 
   return (
     <article className="product-card" aria-label={title}>
       <div className="product-gallery">
-        <img src={`/products/${sku}/${photo}.jpg?v=${product.photoVersion}`} alt={`${title}, фото ${photo}`} loading="lazy" />
+        <img src={photos[photo - 1]} alt={`${title}, фото ${photo}`} loading="lazy" />
         {photoCount > 1 && (
           <>
             <button type="button" aria-label="Предыдущее фото"
@@ -91,6 +101,12 @@ function ProductCard({ product, onOpen }: ProductActions & { product: typeof pro
         {oldPrice > price && <s>{oldPrice.toLocaleString("ru-RU")} ₽</s>}
       </div>
       <h3>{title}</h3>
+      {product.stock !== undefined && <small>{product.stock ? "В наличии" : "Нет в наличии"}</small>}
+      {product.description && <details>
+        <summary>Описание</summary>
+        <p>{product.description.replace(/<br\s*\/?\s*>/gi, "\n")}</p>
+        <small>Артикул продавца · {product.offer}</small>
+      </details>}
       <a href={href} target="_blank" rel="noreferrer" onClick={() => onOpen(href)}
         aria-label={`Открыть на Ozon — ${title}`}>На Ozon <span aria-hidden="true">↗</span></a>
     </article>
@@ -98,12 +114,32 @@ function ProductCard({ product, onOpen }: ProductActions & { product: typeof pro
 }
 
 export function ProductsSection({ onOpen }: ProductActions) {
+  const [catalog, setCatalog] = useState<Product[] | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    async function refresh() {
+      try {
+        const response = await fetch("/api/products", {signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)])});
+        if (response.status === 204) return setCatalog(local);
+        if (!response.ok) throw new Error();
+        const rows: Product[] = await response.json();
+        setCatalog(rows.map(p => ({...p, photos: p.photos.map(hash => "/api/products/images/" + hash)})));
+      } catch {
+        if (!controller.signal.aborted) setCatalog(current => current ?? local);
+      }
+    }
+    void refresh();
+    const timer = setInterval(refresh, 900000);
+    return () => { controller.abort(); clearInterval(timer); };
+  }, []);
   return (
     <section className="catalog-section" id="products" aria-labelledby="products-title">
       <h2 id="products-title">Товары</h2>
       <div className="product-grid">
-        {products.map((product) => (
-          <ProductCard key={product.sku} product={product} onOpen={onOpen} />
+        {!catalog && <p>Загружаем товары…</p>}
+        {catalog?.length === 0 && <p>Сейчас нет товаров для показа.</p>}
+        {catalog?.map((product) => (
+          <ProductCard key={product.sku + product.photos.join()} product={product} onOpen={onOpen} />
         ))}
       </div>
     </section>

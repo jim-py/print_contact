@@ -28,6 +28,8 @@ services:
       NODE_ENV: production
       TRUST_PROXY: "true"
       ADMIN_KEY: ${ADMIN_KEY:-}
+      OZON_CLIENT_ID: ${OZON_CLIENT_ID:-}
+      OZON_API_KEY: ${OZON_API_KEY:-}
       NC_USER: ${NC_USER:-}
       NC_APP_PASSWORD: ${NC_APP_PASSWORD:-}
       # Another container on this network also answers to "postgres".

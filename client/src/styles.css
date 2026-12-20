@@ -822,9 +822,32 @@ html:has(.examples[open]) {
 }
 
 .product-card {
+  min-width: 0;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
 }
+
+.product-card details, .product-card > small {
+  margin-bottom: 12px;
+  font-size: 14px;
+  color: var(--text-muted);
+}
+.product-card details p { white-space: pre-line; }
+.product-card summary, .ozon-panel summary { cursor: pointer; }
+.ozon-panel { overflow-wrap: anywhere; }
+.ozon-panel details { margin: 20px 0; }
+.ozon-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 0;
+  border-top: 1px solid var(--border);
+}
+.ozon-row div { flex: 1 1 220px; }
+.ozon-row small { display: block; margin-top: 6px; color: var(--text-muted); }
 
 .product-gallery {
   position: relative;

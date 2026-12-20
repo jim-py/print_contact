@@ -4,6 +4,7 @@ import { appendFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createAdminAuth } from "./admin-auth.js";
+import { installOzon } from "./ozon.js";
 import { galleryAdmin, photos } from "./photos.js";
 import { promoCode, promos } from "./promos.js";
 import { initializeDatabase, pool, visitFields } from "./storage.js";
@@ -136,6 +137,7 @@ app.post("/contact-click", async (req, res) => {
 
 const adminAuth = createAdminAuth(prepareDatabase, process.env.ADMIN_KEY);
 app.use("/admin", adminAuth.router);
+installOzon(app, prepareDatabase, adminAuth.requireSession);
 app.use("/admin/galleries", adminAuth.requireSession, galleryAdmin);
 app.use("/photos", photos(prepareDatabase));
 app.use("/admin/promos", adminAuth.requireSession, promos);
@@ -186,7 +188,11 @@ app.get("/admin/visits", adminAuth.requireSession, async (req, res) => {
        FROM visits`,
       [monthStart]
     ) : null;
-    res.json({ visits, next: rows.length > pageSize ? visits.at(-1)?.id : null, summary: summary?.rows[0] ?? null });
+    const targets = visits.flatMap(visit => Object.keys(visit.ozon ?? {}));
+    const names = await pool.query(`SELECT data->>'sku' AS sku, data->>'title' AS title
+      FROM ozon_products WHERE data->>'sku' = ANY($1::text[])`, [targets]);
+    res.json({ visits, productNames: Object.fromEntries(names.rows.map(row => [row.sku, row.title])),
+      next: rows.length > pageSize ? visits.at(-1)?.id : null, summary: summary?.rows[0] ?? null });
   } catch (error) {
     serverError(res, "Could not list visits:", error);
   }

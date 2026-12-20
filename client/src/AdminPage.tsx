@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import AdminQrCodes from "./AdminQrCodes";
 import AdminVisits from "./AdminVisits";
 import AdminGalleries from "./AdminGalleries";
+import AdminOzon from "./AdminOzon";
 
 type AuthMode = "setup" | "login";
 type AdminStatus = "loading" | "key" | "error" | "ready" | AuthMode;
@@ -28,7 +29,7 @@ async function submitAccessKey(key: string, signal?: AbortSignal) {
 
 export default function AdminPage({ accessKey }: { accessKey: string | null }) {
   const [status, setStatus] = useState<AdminStatus>("loading");
-  const [section, setSection] = useState<"visits" | "qr" | "photos">("visits");
+  const [section, setSection] = useState<"visits" | "qr" | "photos" | "ozon">("visits");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [createdUsername, setCreatedUsername] = useState("");
@@ -200,9 +201,11 @@ export default function AdminPage({ accessKey }: { accessKey: string | null }) {
               <button type="button" aria-pressed={section === "photos"} onClick={() => setSection("photos")}>
                 Фотографии
               </button>
+              <button type="button" aria-pressed={section === "ozon"} onClick={() => setSection("ozon")}>Ozon</button>
             </nav>
             {error && <p className="admin-error" role="alert">{error}</p>}
-            {section === "photos" ? <AdminGalleries onUnauthorized={onUnauthorized} /> : section === "visits"
+            {section === "ozon" ? <AdminOzon onUnauthorized={onUnauthorized} /> :
+              section === "photos" ? <AdminGalleries onUnauthorized={onUnauthorized} /> : section === "visits"
               ? <AdminVisits onUnauthorized={onUnauthorized} />
               : <AdminQrCodes onUnauthorized={onUnauthorized} />}
           </>

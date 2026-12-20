@@ -13,6 +13,7 @@ type Visit = {
 };
 
 type VisitsPage = {
+  productNames: Record<string, string>;
   visits: Visit[];
   next: string | null;
   summary: { total: string; earliest: string | null; latest: string | null } | null;
@@ -25,7 +26,7 @@ const visitDate = new Intl.DateTimeFormat("ru-RU", { dateStyle: "short", timeSty
 const contacts = Object.keys(contactLabels) as ContactType[];
 const productNames = new Map(products.map(({ sku, title }) => [String(sku), title]));
 
-function visitClicks(visit: Visit) {
+function visitClicks(visit: Visit, names: Record<string, string>) {
   const labels: string[] = [];
   function add(label: string, count: number) {
     labels.push(count > 1 ? `${label} ×${count}` : label);
@@ -40,7 +41,7 @@ function visitClicks(visit: Visit) {
     for (const [target, clicks] of Object.entries(visit.ozon)) {
       if (target === "shop") add("Магазин Ozon", clicks);
       else if (target === "unknown") add("Ozon (без уточнения)", clicks);
-      else add(`Ozon · ${productNames.get(target) ?? `Артикул ${target}`}`, clicks);
+      else add(`Ozon · ${names?.[target] ?? productNames.get(target) ?? `Артикул ${target}`}`, clicks);
     }
   }
   return labels;
@@ -108,7 +109,8 @@ export default function AdminVisits({ onUnauthorized }: { onUnauthorized: () => 
     setError("");
     try {
       const next = await loadVisits(month, page.next);
-      if (next) setPage({ ...page, visits: [...page.visits, ...next.visits], next: next.next });
+      if (next) setPage({ ...page, productNames: {...page.productNames, ...next.productNames},
+        visits: [...page.visits, ...next.visits], next: next.next });
       else onUnauthorized();
     } catch {
       setError("Не удалось загрузить следующие посещения. Попробуйте ещё раз.");
@@ -147,7 +149,7 @@ export default function AdminVisits({ onUnauthorized }: { onUnauthorized: () => 
               </thead>
               <tbody>
                 {page.visits.map((visit) => {
-                  const clicks = visitClicks(visit);
+                  const clicks = visitClicks(visit, page.productNames);
                   return (
                     <tr key={visit.id}>
                       <td>{visit.ip ?? "—"}</td>
