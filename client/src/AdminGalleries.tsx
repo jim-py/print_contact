@@ -70,7 +70,10 @@ export default function AdminGalleries({ onUnauthorized }: { onUnauthorized: () 
     {rows.map(g => <article className="gallery-row" key={g.id}>
       <div><strong>{g.customer}</strong> {g.order_number && "· Ozon " + g.order_number}
         <small>№ {g.id} · {new Date(g.created_at).toLocaleDateString("ru")} · {g.token ? g.count + " фото" : "Ссылка закрыта"}</small>
-        <a href={g.url} title={g.folder} target="_blank" rel="noreferrer">Папка в Nextcloud ↗</a>
+        <div className="folder-actions">
+          <a href={g.url} title={g.folder} target="_blank" rel="noreferrer">Открыть папку ↗</a>
+          {(!g.token || g.count > 0) && <a href={base + "/" + g.id + "/archive"} download>Скачать ZIP</a>}
+        </div>
       </div>
       {g.token && <>
         <button disabled={busy} onClick={() => copy(g.token!)}>{copied === g.token ? "Скопировано" : "Копировать ссылку"}</button>

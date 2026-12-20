@@ -4,12 +4,14 @@ import { createWriteStream } from "node:fs";
 import { unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Readable } from "node:stream";
+import { Readable, PassThrough } from "node:stream";
+import { Worker } from "node:worker_threads";
+import { ZipFile } from "yazl";
 import { pipeline } from "node:stream/promises";
 import type { PoolClient } from "pg";
 import sharp from "sharp";
 import { pool } from "./storage.js";
-import { cloud, makeFolder, PhotoError, putPhoto, readPhoto, removePhoto } from "./nextcloud.js";
+import { cloud, folderFiles, makeFolder, PhotoError, putPhoto, readPhoto, removePhoto } from "./nextcloud.js";
 
 type Gallery = { id: string; folder: string };
 const unavailable = () => new PhotoError(404, "Ссылка закрыта или недействительна.");
@@ -67,6 +69,39 @@ galleryAdmin.post("/", route(async (req, res) => {
   res.status(201).json({ token });
 }));
 
+galleryAdmin.get("/:id/archive", route(async (req, res) => {
+  const id = String(req.params.id);
+  if (!/^\d{1,18}$/.test(id)) throw unavailable();
+  const { rows: [gallery] } = await pool.query("SELECT folder FROM photo_galleries WHERE id=$1", [id]);
+  if (!gallery) throw unavailable();
+  const files = await folderFiles(gallery.folder);
+  if (!files.size) throw new PhotoError(404, "В папке нет фотографий.");
+  const zip = new ZipFile();
+  const output = zip.outputStream as PassThrough;
+  zip.on("error", err => output.destroy(err));
+  res.attachment("Litera-" + id + ".zip").set("X-Accel-Buffering", "no");
+  let current: Readable | undefined;
+  res.once("close", () => current?.destroy());
+  const done = pipeline(output, res);
+  let number = 0;
+  for (const [file, size] of files) {
+    const name = file.replace(/-[\da-f-]{36}(?=\.[^.]+$)/i, "").replace(/[<>:"|?*\x00-\x1f]/g, "_");
+    const entry = String(++number).padStart(4, "0") + "_" + name;
+    zip.addReadStreamLazy(entry, { compress: false, size }, callback => {
+      if (output.destroyed) return;
+      void readPhoto(gallery.folder + "/" + file).then(response => {
+        if (!response.body) throw unavailable();
+        if (output.destroyed) return response.body.cancel();
+        current = Readable.fromWeb(response.body as import("node:stream/web").ReadableStream);
+        current.on("error", error => output.destroy(error));
+        callback(null, current);
+      }).catch(error => output.destroy(error));
+    });
+  }
+  zip.end();
+  await done;
+}));
+
 // Closing revokes the link and removes previews. The owner manages originals in Nextcloud.
 galleryAdmin.delete("/:id", route(async (req, res) => {
   if (!/^\d{1,18}$/.test(String(req.params.id))) throw unavailable();
@@ -78,6 +113,18 @@ galleryAdmin.delete("/:id", route(async (req, res) => {
 }));
 
 const maxBytes = 100 * 1024 * 1024;
+let heifQueue = Promise.resolve();
+function decodeHeif(file: string) {
+  const result = heifQueue.then(() => new Promise<Buffer>((resolve, reject) => {
+    const worker = new Worker(new URL("./heif.mjs", import.meta.url), { workerData: file });
+    const timer = setTimeout(() => void worker.terminate(), 45000);
+    worker.once("message", data => resolve(Buffer.from(data)));
+    worker.once("error", reject);
+    worker.once("exit", () => { clearTimeout(timer); reject(new Error("HEIF decode failed")); });
+  }));
+  heifQueue = result.then(() => {}, () => {});
+  return result;
+}
 let active = 0;
 async function receive(req: Request, file: string) {
   if (!req.is("application/octet-stream")) throw new PhotoError(415, "Ожидается файл фотографии.");
@@ -90,12 +137,23 @@ async function receive(req: Request, file: string) {
   await pipeline(req, createWriteStream(file, { flags: "wx", mode: 0o600 }));
   try {
     const image = sharp(file, { limitInputPixels: 120000000, failOn: "error" });
-    const { format, pages } = await image.metadata();
-    if (!["jpeg", "png", "webp"].includes(format ?? "") || (pages ?? 1) > 1) throw new Error();
-    const preview = await image.rotate().resize(360, 360, { fit: "inside", withoutEnlargement: true }).webp().toBuffer();
-    return { format, preview, digest: hash.digest("hex") };
+    const meta = await image.metadata();
+    let format: string = meta.format;
+    let view: Buffer | null = null;
+    if (format === "heif" && meta.compression !== "av1") {
+      format = req.get("X-File-Name")?.toLowerCase().endsWith(".heif") ? "heif" : "heic";
+      view = await decodeHeif(file);
+    } else {
+      if (format === "heif") format = "avif";
+      if (!["jpeg", "png", "webp", "avif", "tiff", "gif"].includes(format) || (meta.pages ?? 1) > 1) throw new Error();
+      if (format === "tiff" || format === "avif") {
+        view = await image.rotate().resize(2560, 2560, { fit: "inside", withoutEnlargement: true }).webp({quality: 90}).toBuffer();
+      }
+    }
+    const preview = await (view ? sharp(view) : image.rotate()).resize(360, 360, { fit: "inside", withoutEnlargement: true }).webp().toBuffer();
+    return { format, preview, view, bytes: length, digest: hash.digest("hex") };
   } catch {
-    throw new PhotoError(415, "Не удалось прочитать фото. Поддерживаются JPEG, PNG и WebP до 120 Мп.");
+    throw new PhotoError(415, "Не удалось прочитать фото. Выберите одиночное изображение до 120 Мп.");
   }
 }
 
@@ -114,16 +172,17 @@ async function upload(req: Request, res: Response, g: Gallery) {
   const file = join(tmpdir(), "litera-" + id);
   active++;
   try {
-    const { format, preview, digest } = await receive(req, file);
+    const { format, preview, digest, view, bytes } = await receive(req, file);
     const stored = safeName(name.replace(/\.[^.]*$/, "")) + "-" + id + "." + (format === "jpeg" ? "jpg" : format);
     const result = await transaction(async db => {
       await lockGallery(db, g);
       const { rows: [match] } = await db.query("SELECT name FROM photo_files WHERE gallery_id=$1 AND digest=$2 LIMIT 1", [g.id, digest]);
       if (match && req.get("X-Keep-Duplicate") !== "yes") return { duplicate: match.name };
-      await db.query("INSERT INTO photo_files(id,gallery_id,name,stored,digest,preview) VALUES ($1,$2,$3,$4,$5,$6)",
-        [id, g.id, name, stored, digest, preview]);
+      const { rows: [saved] } = await db.query(`INSERT INTO photo_files(id,gallery_id,name,stored,digest,preview,browser_view,bytes)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,name,bytes,created_at`,
+        [id, g.id, name, stored, digest, preview, view, bytes]);
       await putPhoto(g.folder + "/" + stored, file, "image/" + format);
-      return { id, name };
+      return saved;
     });
     res.status("duplicate" in result ? 409 : 201).json(result);
   } finally {
@@ -146,14 +205,23 @@ export function photos(prepare: () => Promise<void>) {
     });
   }
   router.get("/", authorized(async (_req, res, g) => {
-    const { rows } = await pool.query("SELECT id,name FROM photo_files WHERE gallery_id=$1 ORDER BY created_at,id", [g.id]);
-    res.json(rows);
+    const { rows } = await pool.query("SELECT id,name,bytes,stored,created_at FROM photo_files WHERE gallery_id=$1 ORDER BY created_at,id", [g.id]);
+    if (rows.some(row => row.bytes == null)) {
+      try {
+        const sizes = await folderFiles(g.folder);
+        const updates = rows.filter(r => r.bytes == null && sizes.has(r.stored));
+        for (const row of updates) row.bytes = sizes.get(row.stored);
+        await pool.query(`UPDATE photo_files f SET bytes=u.size FROM unnest($1::uuid[], $2::integer[]) AS u(id,size)
+          WHERE f.id=u.id AND f.gallery_id=$3`, [updates.map(r => r.id), updates.map(r => r.bytes), g.id]);
+      } catch { console.warn("Could not retrieve legacy photo sizes"); }
+    }
+    res.json(rows.map(({ id, name, bytes, created_at }) => ({ id, name, bytes, created_at })));
   }));
   router.post("/upload", authorized(upload));
   router.get("/:id", authorized(async (req, res, g) => {
-    const { rows: [photo] } = await pool.query("SELECT preview,stored FROM photo_files WHERE gallery_id=$1 AND id=$2", [g.id, req.params.id]);
+    const { rows: [photo] } = await pool.query("SELECT CASE WHEN $3 THEN browser_view ELSE preview END AS preview,stored FROM photo_files WHERE gallery_id=$1 AND id=$2", [g.id, req.params.id, req.query.original === "1"]);
     if (!photo) throw unavailable();
-    if (req.query.original !== "1") {
+    if (photo.preview) {
       res.type("image/webp").send(photo.preview);
       return;
     }

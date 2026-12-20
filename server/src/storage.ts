@@ -107,6 +107,8 @@ export async function initializeDatabase(legacyVisits: string) {
         created_at timestamptz NOT NULL DEFAULT now()
       );
       CREATE INDEX IF NOT EXISTS gallery_duplicates ON photo_files(gallery_id,digest);
+      ALTER TABLE photo_files ADD COLUMN IF NOT EXISTS bytes integer,
+        ADD COLUMN IF NOT EXISTS browser_view bytea;
       CREATE TABLE IF NOT EXISTS promo_codes (
         code text PRIMARY KEY,
         created_at timestamptz NOT NULL DEFAULT now()
