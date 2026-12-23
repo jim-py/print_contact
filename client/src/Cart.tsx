@@ -1,12 +1,36 @@
-import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useState } from "react";
 import type { Product } from "./Catalog";
-import { deliveryFee } from "./config";
 
-const storageKey = "litera.cart.v1";
+export const storageKey = "litera.cart.v1";
 type Counts = Record<string, number>;
 
-function readCart(): Counts {
+type Pending = {key: string; remaining: Counts};
+export function pending(): Pending | undefined {
+  try { return JSON.parse(localStorage.getItem(storageKey) ?? "{}").pending; }
+  catch { return undefined; }
+}
+
+// Keep the payment snapshot and quantities in one atomic storage write.
+export function saveCart(counts: Counts, payment: Pending | null | undefined = pending()) {
+  if (payment) {
+    for (const sku of Object.keys(payment.remaining))
+      payment.remaining[sku] = Math.min(payment.remaining[sku], counts[sku] ?? 0);
+  }
+  localStorage.setItem(storageKey, JSON.stringify({...counts, pending: payment || undefined}));
+}
+
+export function finishPayment(key: string, items: {sku: string; quantity: number}[]) {
+  const payment = pending();
+  if (payment?.key !== key) return;
+  const counts = readCart();
+  for (const {sku, quantity} of items) {
+    counts[sku] = (counts[sku] ?? 0) - Math.min(payment.remaining[sku] ?? 0, quantity);
+    if (counts[sku] <= 0) delete counts[sku];
+  }
+  saveCart(counts, null);
+}
+
+export function readCart(): Counts {
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey) ?? "{}");
     const counts: Counts = {};
@@ -20,44 +44,49 @@ function readCart(): Counts {
   }
 }
 
+function unitPrice(price: number) {
+  const [rubles, cents = ""] = String(price).split(".");
+  return Number(rubles + cents.padEnd(2, "0").slice(0, 2));
+}
+
 function limit(product: Product, count: number) {
-  return Math.max(0, Math.min(count, product.stock ?? Number.MAX_SAFE_INTEGER));
+  return Math.max(0, Math.min(count, product.stock ?? 999, 999));
 }
 
 export function useCart(catalog: Product[] | null) {
   const [counts, setCounts] = useState(readCart);
   useEffect(() => {
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(counts));
-    } catch {
-      // The cart remains usable in memory when storage is disabled.
-    }
-  }, [counts]);
+    const refresh = () => setCounts(readCart());
+    window.addEventListener("storage", refresh);
+    window.addEventListener("pageshow", refresh);
+    return () => {
+      window.removeEventListener("storage", refresh);
+      window.removeEventListener("pageshow", refresh);
+    };
+  }, []);
 
   function quantity(product: Product) {
     return limit(product, counts[product.sku] ?? 0);
   }
 
   function change(product: Product, delta: number) {
-    setCounts(previous => {
-      const next = {...previous};
-      const current = limit(product, previous[product.sku] ?? 0);
-      const count = limit(product, current + delta);
-      if (count) next[product.sku] = count;
-      else delete next[product.sku];
-      return next;
-    });
+    const next = {...counts};
+    const count = limit(product, quantity(product) + delta);
+    if (count) next[product.sku] = count;
+    else delete next[product.sku];
+    try { saveCart(next); } catch { /* Storage is disabled. */ }
+    setCounts(next);
   }
 
   const items = (catalog ?? []).filter(p => quantity(p) > 0).map(product => ({
-    product, subtotal: Math.round(product.price * 100) * quantity(product)
+    product, subtotal: unitPrice(product.price) * quantity(product)
   }));
   const total = items.reduce((sum, item) => sum + item.subtotal, 0);
-  return { items, quantity, change, total, loading: !catalog };
+  return { items, counts, quantity, change, total, loading: !catalog };
 }
 
 export type Cart = ReturnType<typeof useCart>;
-const money = (kopecks: number) => (kopecks / 100).toLocaleString("ru-RU") + " ₽";
+export const money = (kopecks: number) => (kopecks / 100).toLocaleString("ru-RU") + " ₽";
 
 function CartIcon() {
   return <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -74,55 +103,40 @@ export function Quantity({product, cart}: {product: Product; cart: Cart}) {
   return <div className="cart-stepper" role="group" aria-label={product.title}>
     <button type="button" aria-label="Уменьшить количество" onClick={() => cart.change(product, -1)}>−</button>
     <span aria-live="polite">{count}</span>
-    <button type="button" aria-label="Увеличить количество" disabled={count === product.stock}
+    <button type="button" aria-label="Увеличить количество" disabled={count === product.stock || count >= 999}
       onClick={() => cart.change(product, 1)}>+</button>
   </div>;
 }
 
 export function CartButton({cart}: {cart: Cart}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const total = money(cart.total);
-  return <>
-    <button type="button" className="cart-trigger" aria-haspopup="dialog" aria-label={`Корзина, ${total}`}
-      onClick={() => dialog.current?.showModal()}>
-      <CartIcon /><span aria-live="polite">{total}</span>
-    </button>
-    {createPortal(<dialog className="cart-dialog" ref={dialog} aria-labelledby="cart-title"
-      onClick={event => { if (event.target === event.currentTarget) dialog.current?.close(); }}>
-      <div className="cart-panel">
-        <header>
-          <h2 id="cart-title">Корзина</h2>
-          <button type="button" className="cart-close" aria-label="Закрыть" onClick={() => dialog.current?.close()}>×</button>
-        </header>
-        {cart.items.length === 0 ? <div className="cart-empty">
-          <p>{cart.loading ? "Загрузка…" : "Корзина пуста"}</p>
-          <a href="#products" onClick={() => dialog.current?.close()}>К товарам</a>
-        </div> : <>
-          <div className="cart-items">
-            {cart.items.map(({product, subtotal}) => (
-              <article className="cart-item" key={product.sku}>
-                <img src={product.photos[0]} alt="" />
-                <div>
-                  <span>{product.title}</span>
-                  <div className="cart-line">
-                    <Quantity product={product} cart={cart} />
-                    <strong>{money(subtotal)}</strong>
-                  </div>
-                </div>
-                <button className="cart-remove" type="button" aria-label={`Удалить — ${product.title}`}
-                  onClick={() => cart.change(product, -cart.quantity(product))}>
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                    strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7" />
-                  </svg>
-                </button>
-              </article>
-            ))}
+  const count = cart.items.reduce((n, item) => n + cart.quantity(item.product), 0);
+  return <button type="button" className="cart-trigger" aria-label={"Корзина, товаров " + count + ", " + money(cart.total)}
+    onClick={() => location.assign("/cart")}>
+    <CartIcon /><span aria-live="polite">{count > 0 && count + " · "}{money(cart.total)}</span>
+  </button>;
+}
+
+export function CartItems({cart}: {cart: Cart}) {
+  return <div className="cart-items">
+    {cart.items.map(({product, subtotal}) => (
+      <article className="cart-item" key={product.sku}>
+        <img src={product.photos[0]} alt="" />
+        <div>
+          <span>{product.title}</span>
+          <small>{money(unitPrice(product.price))} за шт.</small>
+          <div className="cart-line">
+            <Quantity product={product} cart={cart} />
+            <strong>{money(subtotal)}</strong>
           </div>
-          <footer>Товары <strong aria-live="polite">{total}</strong></footer>
-          <a className="cart-delivery" href="/delivery">Самовывоз или доставка за {deliveryFee} ₽ →</a>
-        </>}
-      </div>
-    </dialog>, document.body)}
-  </>;
+        </div>
+        <button className="cart-remove" type="button" aria-label={`Удалить — ${product.title}`}
+          onClick={() => cart.change(product, -cart.quantity(product))}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7" />
+          </svg>
+        </button>
+      </article>
+    ))}
+  </div>;
 }

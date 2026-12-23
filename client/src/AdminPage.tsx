@@ -1,3 +1,4 @@
+import AdminOrders from "./AdminOrders";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import AdminQrCodes from "./AdminQrCodes";
 import AdminVisits from "./AdminVisits";
@@ -30,7 +31,7 @@ async function submitAccessKey(key: string, signal?: AbortSignal) {
 
 export default function AdminPage({ accessKey }: { accessKey: string | null }) {
   const [status, setStatus] = useState<AdminStatus>("loading");
-  const [section, setSection] = useState<"visits" | "qr" | "photos" | "ozon" | "seller">("visits");
+  const [section, setSection] = useState<"visits" | "qr" | "photos" | "ozon" | "orders" | "seller">("visits");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [createdUsername, setCreatedUsername] = useState("");
@@ -203,10 +204,12 @@ export default function AdminPage({ accessKey }: { accessKey: string | null }) {
                 Фотографии
               </button>
               <button type="button" aria-pressed={section === "ozon"} onClick={() => setSection("ozon")}>Ozon</button>
+              <button type="button" aria-pressed={section === "orders"} onClick={() => setSection("orders")}>Заказы</button>
               <button type="button" aria-pressed={section === "seller"} onClick={() => setSection("seller")}>Реквизиты</button>
             </nav>
             {error && <p className="admin-error" role="alert">{error}</p>}
-            {section === "seller" ? <AdminSeller onUnauthorized={onUnauthorized} /> :
+            {section === "orders" ? <AdminOrders onUnauthorized={onUnauthorized} /> :
+              section === "seller" ? <AdminSeller onUnauthorized={onUnauthorized} /> :
               section === "ozon" ? <AdminOzon onUnauthorized={onUnauthorized} /> :
               section === "photos" ? <AdminGalleries onUnauthorized={onUnauthorized} /> : section === "visits"
               ? <AdminVisits onUnauthorized={onUnauthorized} />

@@ -1,3 +1,4 @@
+import Checkout from "./Checkout";
 import { createRoot } from "react-dom/client";
 import AdminPage from "./AdminPage";
 import App from "./App";
@@ -8,7 +9,9 @@ import "./styles.css";
 
 const root = createRoot(document.getElementById("root")!);
 const page = publicPage(window.location.pathname);
-if (page) {
+if (/^\/(cart|checkout(?:\/(delivery|contacts|payment|result))?)\/?$/.test(location.pathname)) {
+  root.render(<Checkout />);
+} else if (page) {
   root.render(<ShopPage page={page} />);
 } else if (/^\/upload\/?$/.test(window.location.pathname)) {
   document.title = "Фотографии для печати — Литера";

@@ -10,7 +10,7 @@ index 0e9d839..17313fc 100644
 +NC_APP_PASSWORD=
 diff --git a/PHOTOS.md b/PHOTOS.md
 new file mode 100644
-index 0000000..9533386
+index 0000000..1ce3dcf
 --- /dev/null
 +++ b/PHOTOS.md
 @@ -0,0 +1,108 @@
@@ -20,11 +20,11 @@ index 0000000..9533386
 +
 +## 1. Передача с Windows
 +
-+Откройте PowerShell в папке проекта. Введите пароль SSH только в терминале, если он потребуется.
++Замените демонстрационные логин и хост на свои локально. Откройте PowerShell в папке проекта. Введите пароль SSH только в терминале, если он потребуется.
 +
 +```powershell
-+scp .\litera-photos.patch jim@192.168.0.69:~/litera-photos.patch
-+ssh jim@192.168.0.69
++scp .\litera-photos.patch deploy@example.org:~/litera-photos.patch
++ssh deploy@example.org
 +```
 +
 +## 2. Проверка на Ubuntu

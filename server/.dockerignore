@@ -1,0 +1,14 @@
+node_modules
+server-dist
+logs
+.env
+.env.*
+.npmrc
+*.key
+*.pem
+*.pfx
+*.p12
+*.log
+*.dump
+*.backup
+*.sql.gz

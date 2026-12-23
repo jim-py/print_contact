@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { installCheckout } from "./checkout.js";
 import express, { type Request, type Response } from "express";
 import { appendFile, mkdir } from "node:fs/promises";
 import path from "node:path";
@@ -25,6 +26,12 @@ if (process.env.TRUST_PROXY === "true") {
 }
 
 app.disable("x-powered-by");
+// Malformed checkout JSON must never reach Express's default error logger.
+app.use("/checkout", express.json({ limit: "32kb" }));
+const checkoutError: express.ErrorRequestHandler = (_error, _req, res, _next) => {
+  res.status(400).json({error: "invalid"});
+};
+app.use("/checkout", checkoutError);
 app.use(express.json({ limit: "10kb" }));
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -128,7 +135,7 @@ app.post("/contact-click", async (req, res) => {
       contact,
       path: fields.path,
       referrer: fields.referrer,
-      target: typeof target === "string" ? target.slice(0, 1000) : null
+      target: contact === "ozon" ? ozonTarget(target) : null
     }) + "\n", "utf8");
     res.status(204).end();
   } catch (error) {
@@ -139,6 +146,7 @@ app.post("/contact-click", async (req, res) => {
 const adminAuth = createAdminAuth(prepareDatabase, process.env.ADMIN_KEY);
 app.use("/admin", adminAuth.router);
 installOzon(app, prepareDatabase, adminAuth.requireSession);
+installCheckout(app, prepareDatabase, adminAuth.requireSession);
 installSeller(app, prepareDatabase, adminAuth.requireSession);
 app.use("/admin/galleries", adminAuth.requireSession, galleryAdmin);
 app.use("/photos", photos(prepareDatabase));

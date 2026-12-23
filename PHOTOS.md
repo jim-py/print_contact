@@ -4,11 +4,11 @@
 
 ## 1. Передача с Windows
 
-Откройте PowerShell в папке проекта. Введите пароль SSH только в терминале, если он потребуется.
+Замените демонстрационные логин и хост на свои локально. Откройте PowerShell в папке проекта. Введите пароль SSH только в терминале, если он потребуется.
 
 ```powershell
-scp .\litera-photos.patch jim@192.168.0.69:~/litera-photos.patch
-ssh jim@192.168.0.69
+scp .\litera-photos.patch deploy@example.org:~/litera-photos.patch
+ssh deploy@example.org
 ```
 
 ## 2. Проверка на Ubuntu

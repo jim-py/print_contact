@@ -1,1 +1,13 @@
 .env
+.env.*
+!.env.example
+.npmrc
+*.key
+*.pem
+*.p12
+*.pfx
+*.dump
+*.backup
+*.sql.gz
+*.log
+/server/server-dist/

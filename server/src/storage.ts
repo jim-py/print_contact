@@ -18,8 +18,10 @@ function text(value: unknown, limit: number) {
 }
 
 function pageUrl(value: unknown, limit: number) {
-  // Keep the access key out of the database, including in imported URLs.
-  return text(typeof value === "string" ? value.replace(/([?&])key=[^&#]*/gi, "$1key=[redacted]") : null, limit);
+  // Query strings and fragments can carry admin keys and gallery tokens.
+  if (typeof value !== "string") return null;
+  const path = value.split(/[?#]/, 1)[0];
+  return text(path.replace(/^(https?:\/\/|\/\/)[^/]*@/i, "$1"), limit);
 }
 
 export function visitFields(input: VisitFields) {
@@ -79,6 +81,22 @@ export async function initializeDatabase(legacyVisits: string) {
     await client.query("BEGIN");
     await client.query("SELECT pg_advisory_xact_lock(hashtext('print_contact_init'))");
     await client.query(`
+      CREATE TABLE IF NOT EXISTS shop_orders (
+        id uuid PRIMARY KEY, number bigint GENERATED ALWAYS AS IDENTITY UNIQUE,
+        owner_hash text NOT NULL UNIQUE, details jsonb NOT NULL,
+        subtotal bigint NOT NULL, total bigint NOT NULL, currency text NOT NULL DEFAULT 'RUB',
+        status text NOT NULL DEFAULT 'awaiting_payment',
+        created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE TABLE IF NOT EXISTS payment_attempts (
+        id uuid PRIMARY KEY, order_id uuid NOT NULL REFERENCES shop_orders(id),
+        payment_id text UNIQUE, shop_id text NOT NULL, payload jsonb NOT NULL,
+        status text NOT NULL DEFAULT 'creating',
+        created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS one_active_attempt ON payment_attempts(order_id)
+        WHERE status <> 'canceled';
+      CREATE INDEX IF NOT EXISTS order_attempts ON payment_attempts(order_id, created_at DESC);
       CREATE TABLE IF NOT EXISTS seller_profile (
         singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
         profile jsonb NOT NULL

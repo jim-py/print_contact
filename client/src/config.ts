@@ -1,3 +1,5 @@
+import pickup from "./pickup.json";
+
 export const contactLabels = {
   phone: "Телефон",
   telegram: "Telegram",
@@ -38,7 +40,7 @@ export const deliveryFee = 500;
 export const sellerDefaults = {
   name: "Архиповский Дмитрий Анатольевич",
   inn: "760606812223",
-  address: "150064, г. Ярославль, проспект Дзержинского, д. 66",
+  address: pickup.address,
   email: "dm.anatolich.work@gmail.com",
   ordering: "Выберите товары в каталоге и свяжитесь с нами для подтверждения заказа. Фотографии для печати передайте через облачное хранилище. Изготовление занимает до 5 суток.",
   delivery: "Отправляем через Яндекс Доставку, Ozon Доставку и СДЭК. Доступность доставки и срок в пути зависят от адреса и выбранной службы. Уточните их при подтверждении заказа."

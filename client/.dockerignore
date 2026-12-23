@@ -1,0 +1,15 @@
+node_modules
+dist
+dist-ssr
+.env
+.env.*
+*.local
+.npmrc
+*.key
+*.pem
+*.pfx
+*.p12
+*.log
+*.dump
+*.backup
+*.sql.gz
