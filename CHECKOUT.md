@@ -46,6 +46,27 @@ Compose монтирует `products.json` и `pickup.json` только для 
 заказа, повторное создание автоматически блокируется. Не публикуйте заголовок
 `X-Checkout-Key`, запросы, ответы, резервные копии или данные покупателей.
 
+## Диагностика ЮKassa
+
+В каталоге с Compose откройте журнал и повторите проверку начатой оплаты.
+
+```bash
+sudo docker compose logs --since=10m -f server | grep --line-buffered -F '[YooKassa]'
+```
+
+`operation` различает настройку, создание, проверку статуса и webhook.
+`http` появляется при получении ответа. Для `api_rejected` смотрите
+[код ЮKassa](https://yookassa.ru/developers/using-api/response-handling/http-codes)
+и поле `parameter`. Например, при `invalid_credentials` проверьте, что ключ
+и shopId принадлежат одному тестовому магазину. При `parameter=receipt`
+проверьте требования к чекам в кабинете. Поле `hint` указывает только на
+упоминание параметра в описании. При `network` смотрите код сетевого сбоя.
+При `canceled` код обозначает [причину отмены](https://yookassa.ru/developers/payment-acceptance/after-the-payment/declined-payments).
+Неизвестные значения заменяются на `unknown`. Полные ответы, URL, заголовки,
+идентификаторы, суммы и контакты в эти записи не включаются.
+
+Проверка без БД и сети из `server` — `node --import tsx --test test/yookassa.test.mjs`.
+
 ## Пункты выдачи
 
 Самовывоз бесплатный. Адрес задаётся в реквизитах продавца, по умолчанию
