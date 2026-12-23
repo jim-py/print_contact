@@ -79,6 +79,10 @@ export async function initializeDatabase(legacyVisits: string) {
     await client.query("BEGIN");
     await client.query("SELECT pg_advisory_xact_lock(hashtext('print_contact_init'))");
     await client.query(`
+      CREATE TABLE IF NOT EXISTS seller_profile (
+        singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+        profile jsonb NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS ozon_products (
         id text PRIMARY KEY, data jsonb NOT NULL,
         active boolean NOT NULL DEFAULT true, hidden boolean NOT NULL DEFAULT false

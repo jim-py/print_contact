@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Quantity, type Cart } from "./Cart";
 import products from "./products.json";
 import { Examples, examples } from "./Examples";
 
@@ -67,7 +68,7 @@ export function PriceSection() {
 
 type ProductActions = { onOpen: (href: string) => void };
 
-type Product = {
+export type Product = {
   sku: string; title: string; price: number; oldPrice: number; photos: string[];
   stock?: number; description?: string; offer?: string;
 };
@@ -91,7 +92,7 @@ function descriptionText(html: string) {
   return (content.textContent ?? "").replace(/[ \t]*\n\s*/g, "\n").trim();
 }
 
-function ProductCard({ product, onOpen }: ProductActions & { product: Product }) {
+function ProductCard({ product, onOpen, cart }: ProductActions & { product: Product; cart: Cart }) {
   const { sku, title, price, oldPrice, photos } = product;
   const photoCount = photos.length;
   const [photo, setPhoto] = useState(1);
@@ -122,13 +123,16 @@ function ProductCard({ product, onOpen }: ProductActions & { product: Product })
         <p>{product.description}</p>
         <small>Артикул продавца · {product.offer}</small>
       </details>}
-      <a href={href} target="_blank" rel="noreferrer" onClick={() => onOpen(href)}
+      <div className="product-actions">
+        {product.stock !== 0 && <Quantity product={product} cart={cart} />}
+        <a href={href} target="_blank" rel="noreferrer" onClick={() => onOpen(href)}
         aria-label={`Открыть на Ozon — ${title}`}>На Ozon <span aria-hidden="true">↗</span></a>
+      </div>
     </article>
   );
 }
 
-export function ProductsSection({ onOpen }: ProductActions) {
+export function useCatalog() {
   const [catalog, setCatalog] = useState<Product[] | null>(null);
   useEffect(() => {
     const controller = new AbortController();
@@ -140,7 +144,7 @@ export function ProductsSection({ onOpen }: ProductActions) {
         const rows: Product[] = await response.json();
         setCatalog(rows.map(p => ({
           ...p,
-          description: p.description && descriptionText(p.description),
+          description: descriptionText(p.description ?? "") || local.find(item => item.sku === p.sku)?.description,
           photos: p.photos.map(hash => "/api/products/images/" + hash)
         })));
       } catch {
@@ -151,6 +155,10 @@ export function ProductsSection({ onOpen }: ProductActions) {
     const timer = setInterval(refresh, 900000);
     return () => { controller.abort(); clearInterval(timer); };
   }, []);
+  return catalog;
+}
+
+export function ProductsSection({ onOpen, catalog, cart }: ProductActions & { catalog: Product[] | null; cart: Cart }) {
   return (
     <section className="catalog-section" id="products" aria-labelledby="products-title">
       <h2 id="products-title">Товары</h2>
@@ -158,7 +166,7 @@ export function ProductsSection({ onOpen }: ProductActions) {
         {!catalog && <p>Загружаем товары…</p>}
         {catalog?.length === 0 && <p>Сейчас нет товаров для показа.</p>}
         {catalog?.map((product) => (
-          <ProductCard key={product.sku + product.photos.join()} product={product} onOpen={onOpen} />
+          <ProductCard key={product.sku + product.photos.join()} product={product} onOpen={onOpen} cart={cart} />
         ))}
       </div>
     </section>

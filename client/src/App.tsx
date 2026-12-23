@@ -1,6 +1,8 @@
 import { useEffect, type ReactNode } from "react";
 import { contactLabels, siteConfig, type ContactType } from "./config";
-import { PriceSection, ProductsSection } from "./Catalog";
+import { PriceSection, ProductsSection, useCatalog } from "./Catalog";
+import { CartButton, useCart } from "./Cart";
+import { ShopLinks } from "./Seller";
 
 let visitLogged = false;
 let visitKey: string | null = null;
@@ -124,6 +126,9 @@ function TelegramIcon() {
 }
 
 export default function App() {
+  const catalog = useCatalog();
+  const cart = useCart(catalog);
+  const trackOzon = (href: string) => sendContactClick("ozon", href);
   useEffect(() => {
     if (visitLogged) return;
     visitLogged = true;
@@ -146,6 +151,7 @@ export default function App() {
         <a href="#home">Главная</a>
         <a href="#price">Прайс</a>
         <a href="#products">Товары</a>
+        <CartButton cart={cart} />
       </nav>
       <main className="page-shell">
         <section className="hero" id="home" aria-labelledby="page-title">
@@ -209,7 +215,8 @@ export default function App() {
           </div>
         </section>
         <PriceSection />
-        <ProductsSection onOpen={(href) => sendContactClick("ozon", href)} />
+        <ProductsSection catalog={catalog} cart={cart} onOpen={trackOzon} />
+        <ShopLinks />
       </main>
     </>
   );

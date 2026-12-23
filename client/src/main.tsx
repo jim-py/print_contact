@@ -1,12 +1,16 @@
 import { createRoot } from "react-dom/client";
 import AdminPage from "./AdminPage";
 import App from "./App";
+import { publicPage, ShopPage } from "./Seller";
 import UploadPage from "./UploadPage";
 import "./photos.css";
 import "./styles.css";
 
 const root = createRoot(document.getElementById("root")!);
-if (/^\/upload\/?$/.test(window.location.pathname)) {
+const page = publicPage(window.location.pathname);
+if (page) {
+  root.render(<ShopPage page={page} />);
+} else if (/^\/upload\/?$/.test(window.location.pathname)) {
   document.title = "Фотографии для печати — Литера";
   root.render(<UploadPage token={window.location.hash.slice(1)} />);
 } else if (/^\/admin\/?$/.test(window.location.pathname)) {

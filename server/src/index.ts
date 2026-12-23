@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createAdminAuth } from "./admin-auth.js";
 import { installOzon } from "./ozon.js";
+import { installSeller } from "./seller.js";
 import { galleryAdmin, photos } from "./photos.js";
 import { promoCode, promos } from "./promos.js";
 import { initializeDatabase, pool, visitFields } from "./storage.js";
@@ -138,6 +139,7 @@ app.post("/contact-click", async (req, res) => {
 const adminAuth = createAdminAuth(prepareDatabase, process.env.ADMIN_KEY);
 app.use("/admin", adminAuth.router);
 installOzon(app, prepareDatabase, adminAuth.requireSession);
+installSeller(app, prepareDatabase, adminAuth.requireSession);
 app.use("/admin/galleries", adminAuth.requireSession, galleryAdmin);
 app.use("/photos", photos(prepareDatabase));
 app.use("/admin/promos", adminAuth.requireSession, promos);
