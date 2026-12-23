@@ -51,6 +51,7 @@ services:
       - activity-logs:/app/logs
       - ./client/src/products.json:/client/src/products.json:ro
       - ./client/src/pickup.json:/client/src/pickup.json:ro
+      - ./delivery-data:/delivery-data:ro
 
   client:
     build:

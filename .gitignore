@@ -11,3 +11,4 @@
 *.sql.gz
 *.log
 /server/server-dist/
+/delivery-data/points.json

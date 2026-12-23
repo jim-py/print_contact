@@ -6,7 +6,7 @@ import express from "express";
 import { initializeDatabase, pool } from "../src/storage.ts";
 import { contacts, installCheckout, kopecks } from "../src/checkout.ts";
 import { settings } from "../src/yookassa.ts";
-import { points } from "../src/delivery.ts";
+import { points, resolveDelivery } from "../src/delivery.ts";
 
 const person = {name: " Тест ", phone: "8 (900) 000-00-00"};
 test("contacts and amounts", () => {
@@ -23,7 +23,7 @@ test("contacts and amounts", () => {
   assert.throws(() => kopecks(12.345));
 });
 
-test("carrier adapters restrict requests to configured cities", async t => {
+test("legacy carrier city codes override the nationwide directory", async t => {
   process.env.DELIVERY_POINTS = JSON.stringify([
     {service:"yandex", city:"Test", cityCode:1}, {service:"cdek", city:"Test", cityCode:2}
   ]);
@@ -44,6 +44,56 @@ test("carrier adapters restrict requests to configured cities", async t => {
     assert.deepEqual(await points(service, "Test"), [{id:"office", address:"Test"}]);
     await assert.rejects(points(service, "Other"));
   }
+});
+
+test("Russian city lookup, map details and server-side point verification", async t => {
+  process.env.DELIVERY_POINTS = "[]";
+  process.env.YANDEX_DELIVERY_TOKEN = randomBytes(8).toString("hex");
+  process.env.CDEK_CLIENT_ID = "test";
+  process.env.CDEK_CLIENT_SECRET = randomBytes(8).toString("hex");
+  const city = "Ярославль";
+  const location = {latitude: 57.62, longitude: 39.86};
+  const codes = new Set();
+  t.mock.method(global, "fetch", async (url, init) => {
+    if (url.endsWith("/oauth/token")) return Response.json({access_token: randomBytes(8).toString("hex")});
+    const yandex = url.endsWith("/pickup-points/list");
+    const guid = yandex ? JSON.parse(init.body).fias_guid : new URL(url).searchParams.get("fias_guid");
+    assert.match(guid, /^[\da-f-]{36}$/);
+    codes.add(guid);
+    if (yandex) return Response.json({points: [
+      {id:"ya", type:"pickup_point", position:location, address:{full_address:"Test", fias_guid:guid},
+        schedule:{restrictions:[{days:[1,2,3,4,5], time_from:{hours:9,minutes:0}, time_to:{hours:19,minutes:30}}]}},
+      {id:"other", type:"pickup_point", address:{full_address:"Other", fias_guid:"other"}},
+      {id:"terminal", type:"terminal"}
+    ]});
+    return Response.json([
+      {code:"office", work_time:"Daily", location:{...location, postal_code:"000000", address_full:"Test", fias_guid:guid}},
+      {code:"closed", is_handout:false}, {code:"other", location:{fias_guid:"other"}}
+    ]);
+  });
+  assert.deepEqual(await points("cdek", city), [
+    {id:"office", address:"Test", postcode:"000000", lat:57.62, lon:39.86, hours:"Daily"}
+  ]);
+  assert.deepEqual(await points("yandex", city), [
+    {id:"ya", address:"Test", lat:57.62, lon:39.86, hours:"Пн–Пт 09:00–19:30"}
+  ]);
+  assert.equal(codes.size, 1);
+  const delivery = {service:"yandex", city, id:"ya", address:"Test", cost:0};
+  assert.deepEqual(await resolveDelivery(delivery), {...delivery, cost:50000});
+  await assert.rejects(resolveDelivery({...delivery, address:"Forged"}));
+  await assert.rejects(resolveDelivery({...delivery, service:"cdek"}));
+  await assert.rejects(points("cdek", "Советск"));
+  await points("cdek", "Советск, Тульская область");
+  await points("yandex", "Советск, Кировская область");
+  assert.equal(codes.size, 3);
+  delete process.env.YANDEX_DELIVERY_TOKEN;
+  delete process.env.CDEK_CLIENT_SECRET;
+  await assert.rejects(points("yandex", city));
+  await assert.rejects(points("cdek", city));
+  process.env.DELIVERY_POINTS = JSON.stringify([{service:"yandex", city, points:[
+    {id:"manual", address:"Manual", lat:57, lon:39, hours:"Daily", secret:"omit"}
+  ]}]);
+  assert.deepEqual(await points("yandex", city), [{id:"manual", address:"Manual", lat:57, lon:39, hours:"Daily"}]);
 });
 
 test("checkout, retry, verified notifications and guest isolation", async t => {
@@ -71,6 +121,9 @@ test("checkout, retry, verified notifications and guest isolation", async t => {
     body: body && JSON.stringify(body)
   });
   const delivery = {service:"pickup", address:"Test pickup"};
+  const options = await (await api("delivery")).json();
+  assert.ok(options.locations.length > 1100);
+  assert.ok(options.locations.some(r => r.city === "Ярославль"));
   const item = {sku:"6693823206", quantity:2, expectedPrice:30000};
   const order = {items:[item], delivery, contact:person, expectedTotal:60000};
   const pay = (changes = {}, token) => api("pay", {...order, ...changes}, token);

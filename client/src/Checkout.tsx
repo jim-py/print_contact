@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useCatalog } from "./Catalog";
 import { CartItems, money, pending, saveCart, useCart } from "./Cart";
+import DeliveryPicker, { enabled, services, type Delivery, type Options, type Point } from "./DeliveryPicker";
 import { deliveryFee } from "./config";
 import { ShopLinks } from "./Seller";
 import { PaymentResult, startPayment } from "./Payment";
@@ -8,15 +9,9 @@ import "./checkout.css";
 
 const paths = ["/cart", "/checkout/delivery", "/checkout/contacts", "/checkout/payment"];
 const steps = ["Корзина", "Доставка", "Контакты", "Оплата"];
-export const services = {yandex: "Яндекс Доставка", ozon: "Ozon", cdek: "СДЭК", pickup: "Самовывоз"};
-type Service = keyof typeof services;
-type Point = {id: string; address: string};
-type Region = {service: Service; city: string};
-type Options = {regions: Region[]; address: string; error?: boolean};
 const empty = {name: "", phone: "", email: "", telegram: "", comment: ""};
 type Contact = typeof empty;
-type Draft = {delivery: Point & {service: Service | ""; city: string}; contact: Contact};
-const blank = {city: "", id: "", address: ""};
+type Draft = {delivery: Delivery; contact: Contact};
 const fields = [
   ["name", "Имя", "text", "given-name", 100],
   ["phone", "Телефон", "tel", "tel", 32],
@@ -29,9 +24,9 @@ function loadDraft(): Draft {
   try {
     const saved = JSON.parse(sessionStorage.getItem("litera.draft") ?? "null");
     if (saved && Object.keys(empty).every(k => typeof saved.contact[k] === "string")
-      && Object.keys(services).includes(saved.delivery.service)) return saved;
+      && (saved.delivery.service === "" || Object.keys(services).includes(saved.delivery.service))) return saved;
   } catch { /* Start with an empty form. */ }
-  return {delivery: {...blank, service: ""}, contact: empty};
+  return {delivery: {city: "", address: "", id: "", service: ""}, contact: empty};
 }
 
 function validate(c: Contact) {
@@ -98,8 +93,7 @@ function OrderForm() {
   const {service, city, id, address} = delivery;
   const pickup = service === "pickup";
   const options = useData<Options>(step ? "/api/checkout/delivery" : "", refresh);
-  const cities = options?.regions.filter(r => r.service === service).map(r => r.city) ?? [];
-  const query = step && city && cities.includes(city) && service && !pickup
+  const query = step && service && !pickup && enabled(options, service, city)
     ? "/api/checkout/points?" + new URLSearchParams({service, city}) : "";
   const points = useData<Point[]>(query, refresh);
   const valid = pickup ? !!options?.address && address === options.address :
@@ -167,37 +161,7 @@ function OrderForm() {
       <div>
         {step === 0 && <CartItems cart={cart} />}
         {step === 1 && <>
-          <div className="checkout-methods">
-            {(Object.keys(services) as Service[]).map(key =>
-              <label key={key}>
-                <input type="radio" name="service" disabled={!options} checked={key === service}
-                  onChange={() => select({...blank, service: key, address: key === "pickup" ? options?.address ?? "" : ""})} />
-                <span>{services[key]}</span>
-                <small>{key === "pickup" ? "Бесплатно" : money(deliveryFee * 100)}</small>
-              </label>)}
-          </div>
-          {options && service && (pickup ? options.address ?
-            <div className="checkout-point">
-              <strong>{options.address}</strong><p>Согласуйте время перед приездом.</p>
-              {!valid && <button className="checkout-link" type="button" onClick={() => select({...blank, service, address: options.address})}>Подтвердить адрес</button>}
-            </div> : <p>Самовывоз временно недоступен</p> :
-            !cities.length ? <p role="status">{options.error ? "Не удалось загрузить пункты" : "Служба временно недоступна"}</p> :
-            <div className="admin-form checkout-fields">
-              <label>Населённый пункт
-                <select value={cities.includes(city) ? city : ""} onChange={e => select({...blank, service, city: e.target.value})}>
-                  <option value="">Выберите город</option>
-                  {cities.map(c => <option key={c}>{c}</option>)}
-                </select>
-              </label>
-              {points && (points.length ? <label>Пункт выдачи
-                <select value={valid ? id : ""} onChange={e => select({...delivery,
-                  ...(points.find(p => p.id === e.target.value) ?? {id: "", address: ""})})}>
-                  <option value="">Выберите пункт</option>
-                  {points.map(p => <option key={p.id} value={p.id}>{p.address}</option>)}
-                </select>
-                {valid && <small>{address}</small>}
-              </label> : <p>Нет доступных пунктов</p>)}
-            </div>)}
+          {options && <DeliveryPicker options={options} delivery={delivery} select={select} points={points} valid={valid} />}
           {loading && <p role="status">Загрузка…</p>}
           {failed && <p role="alert">Ошибка загрузки. <button className="checkout-link" type="button"
             onClick={() => reload(refresh + 1)}>Повторить</button></p>}

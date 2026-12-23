@@ -67,8 +67,8 @@
 .checkout-methods small { margin-left: auto; white-space: nowrap; }
 .checkout-methods label:has(:checked) { color: var(--accent-strong); font-weight: 600; }
 .checkout .checkout-fields { max-width: none; grid-template-columns: minmax(0, 1fr); }
-.checkout-fields label, .checkout-fields input, .checkout-fields textarea, .checkout-fields select { min-width: 0; }
-.checkout-fields select {
+.checkout-fields label, .checkout-fields input, .checkout-fields textarea { min-width: 0; }
+.city-search input, .point-picker input[type=search] {
   width: 100%;
   min-height: 46px;
   font: inherit;
@@ -78,7 +78,69 @@
   border-radius: 8px;
   padding: 8px;
 }
-.checkout :is(select, textarea):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.checkout textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.city-search, .point-picker { position: relative; margin-bottom: 22px; }
+.city-search > label, .point-picker > label { display: block; font-weight: 600; margin-bottom: 8px; }
+.city-search [role=listbox] {
+  position: absolute;
+  z-index: 3;
+  top: calc(100% + 4px);
+  width: 100%;
+  max-height: min(320px, 42dvh);
+  overflow: auto;
+  background: var(--surface-solid);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 8px 18px #41221712;
+}
+.city-search [role=listbox] > div { padding: 9px 14px; cursor: pointer; }
+.city-search [role=option]:hover, .city-search [aria-selected=true] { background: var(--surface-muted); }
+.checkout .point-picker h2 { line-height: 1.5; font-family: inherit; font-size: 16px; font-weight: 600; }
+.map-frame { position: relative; isolation: isolate; margin: 0 0 18px; }
+.point-map { height: clamp(270px, 47vw, 380px); border-radius: 16px; background: var(--surface-muted); }
+.point-map.expanded { height: 72dvh; }
+.map-size {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 1001;
+  padding: 10px 14px;
+  background: white;
+  border: 0;
+  border-radius: 12px;
+  color: var(--text);
+  cursor: pointer;
+  font: 600 14px system-ui;
+  box-shadow: 0 2px 6px #0002;
+}
+.pickup-pin::before {
+  content: "";
+  position: absolute;
+  inset: 3px 2px auto;
+  height: 28px;
+  box-sizing: border-box;
+  border: 2px solid white;
+  border-radius: 50% 50% 50% 0;
+  background: radial-gradient(circle, white 30%, #1674d2 34%);
+  transform: rotate(-45deg);
+  box-shadow: 0 1px 5px #0004;
+}
+.pickup-pin.is-selected::before, .pickup-pin:hover::before {
+  background: radial-gradient(circle, white 30%, var(--accent) 34%);
+  transform: rotate(-45deg) scale(1.2);
+}
+.point-map .leaflet-tooltip { white-space: normal; width: max-content; max-width: 220px; }
+.pickup-list { position: relative; overflow: auto; max-height: 300px; margin-top: 12px; }
+.pickup-list label {
+  display: flex;
+  gap: 12px;
+  padding: 12px 8px;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+}
+.pickup-list input { flex: 0 0 18px; height: 18px; accent-color: var(--accent); margin: 4px 0; }
+.pickup-list label:has(:checked) { background: var(--surface-muted); color: var(--accent-strong); }
+.pickup-list label:hover { background: var(--surface-solid); }
 .checkout [role=alert] { color: #942a37; font-size: 14px; }
 .checkout-link {
   border: 0;

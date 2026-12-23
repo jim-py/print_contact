@@ -1,9 +1,27 @@
 import { readFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import { cities } from "russia-cities-data";
 import { pool } from "./storage.js";
 
 type Service = "yandex" | "ozon" | "cdek";
-type Point = { id: string; address: string };
-type Region = { service: Service; city: string; cityCode?: number; points?: Point[] };
+type Point = { id: string; address: string; lat?: number; lon?: number; hours?: string; postcode?: string };
+type Region = { service: Service; city: string; cityCode?: number; fias?: string; points?: Point[] };
+
+// Keep ambiguous city names distinct in saved drafts, API requests and orders.
+const names = new Set<string>();
+const ambiguous = new Set<string>();
+for (const {name} of cities) {
+  if (names.has(name)) ambiguous.add(name);
+  names.add(name);
+}
+const directory = new Map(cities.map(({name, region, guid}) =>
+  [ambiguous.has(name) ? name + ", " + region.fullname : name, {guid, region: region.fullname}]));
+const locations = Array.from(directory, ([city, {region}]) => ({city, region}));
+
+function connected(service: Service) {
+  if (service === "yandex") return !!process.env.YANDEX_DELIVERY_TOKEN?.trim();
+  return service === "cdek" && !!process.env.CDEK_CLIENT_ID?.trim() && !!process.env.CDEK_CLIENT_SECRET?.trim();
+}
 
 export class CheckoutError extends Error {
   constructor(public status: number, public code: string) { super(code); }
@@ -15,23 +33,40 @@ export function field(value: unknown, limit: number) {
   return value.trim();
 }
 
+// A vetted nationwide export can be much larger than an environment variable.
+// Load once, so a change takes effect consistently on server restart.
+function loadFile(): unknown {
+  try {
+    return JSON.parse(readFileSync(new URL("../../delivery-data/points.json", import.meta.url), "utf8"));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    console.error("Could not read delivery-data/points.json");
+    return null;
+  }
+}
+const fileData = loadFile();
+let cached: {source: string; regions: Region[]} | undefined;
+
 function regions(): Region[] {
-  const data = JSON.parse(process.env.DELIVERY_POINTS || "[]");
-  if (!Array.isArray(data)) throw new Error();
+  const source = process.env.DELIVERY_POINTS || "[]";
+  if (cached?.source === source) return cached.regions;
+  const data = JSON.parse(source);
+  if (!Array.isArray(data) || !Array.isArray(fileData)) throw new Error();
   const names = new Set<string>();
-  return data.map(r => {
+  const entries = [...data, ...fileData].map(r => {
     const city = field(r.city, 120);
     const key = r.service + ":" + city;
     if (!city || names.has(key) || !["yandex", "ozon", "cdek"].includes(r.service)) throw new Error();
     names.add(key);
     return {service: r.service, city, cityCode: r.cityCode, points: r.points};
   });
+  cached = {source, regions: entries};
+  return entries;
 }
 
 function available(r: Region) {
-  return Array.isArray(r.points) || (Number.isSafeInteger(r.cityCode) && Number(r.cityCode) > 0 &&
-    ((r.service === "yandex" && process.env.YANDEX_DELIVERY_TOKEN) ||
-     (r.service === "cdek" && process.env.CDEK_CLIENT_ID && process.env.CDEK_CLIENT_SECRET)));
+  return Array.isArray(r.points) || (connected(r.service) &&
+    (!!r.fias || (Number.isSafeInteger(r.cityCode) && Number(r.cityCode) > 0)));
 }
 
 async function pickup() {
@@ -42,10 +77,11 @@ async function pickup() {
 
 export async function deliveryOptions() {
   const address = await pickup();
+  const automatic = (["yandex", "cdek"] as const).filter(connected);
   try {
-    return {address, regions: regions().filter(available).map(({service, city}) => ({service, city}))};
+    return {address, locations, automatic, regions: regions().filter(available).map(({service, city}) => ({service, city}))};
   } catch {
-    return {address, regions: [], error: true};
+    return {address, locations, automatic: [], regions: [], error: true};
   }
 }
 
@@ -55,17 +91,34 @@ async function request(url: string, init: RequestInit) {
   return response.json();
 }
 
+type Time = {hours: number; minutes: number};
+type Rule = {days?: number[]; time_from?: Time; time_to?: Time};
+function hours(rules: Rule[] = []) {
+  const clock = (v: Time) => [v.hours, v.minutes].map(n => String(n).padStart(2, "0")).join(":");
+  const day = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
+  return rules.flatMap(({days, time_from, time_to}) => {
+    if (!days?.length || !time_from || !time_to) return [];
+    const contiguous = days.length > 1 && days.every((n, i) => n === days[0] + i);
+    const label = contiguous ? day[days[0]] + "–" + day[days[days.length - 1]] : days.map(n => day[n]).join(", ");
+    return [label + " " + clock(time_from) + "–" + clock(time_to)];
+  }).join(" · ");
+}
+
 async function carrierPoints(region: Region): Promise<Point[]> {
   if (region.points) return region.points;
   if (region.service === "yandex") {
     const result = await request("https://b2b-authproxy.taxi.yandex.net/api/b2b/platform/pickup-points/list", {
       method: "POST",
       headers: {Authorization: "Bearer " + process.env.YANDEX_DELIVERY_TOKEN, "Content-Type": "application/json"},
-      body: JSON.stringify({geo_id: region.cityCode, type: "pickup_point", payment_method: "already_paid"})
+      body: JSON.stringify({geo_id: region.cityCode, fias_guid: region.fias,
+        type: "pickup_point", payment_method: "already_paid"})
     });
-    type Station = {id: string; type: string; address: {full_address: string}};
-    return result.points.filter((p: Station) => p.type === "pickup_point")
-      .map((p: Station) => ({id: p.id, address: p.address.full_address}));
+    type Station = {id: string; type: string; address: {full_address: string; fias_guid?: string; postal_code?: string};
+      position?: {latitude: number; longitude: number}; schedule?: {restrictions?: Rule[]}};
+    return result.points.filter((p: Station) => p.type === "pickup_point" &&
+      (!region.fias || !p.address.fias_guid || p.address.fias_guid.toLowerCase() === region.fias))
+      .map((p: Station) => ({id: p.id, address: p.address.full_address, postcode: p.address.postal_code,
+        lat: p.position?.latitude, lon: p.position?.longitude, hours: hours(p.schedule?.restrictions)}));
   }
   if (region.service !== "cdek") throw new Error();
   const auth = await request("https://api.cdek.ru/v2/oauth/token", {
@@ -75,23 +128,38 @@ async function carrierPoints(region: Region): Promise<Point[]> {
     })
   });
   if (!auth.access_token) throw new Error();
-  const data = await request("https://api.cdek.ru/v2/deliverypoints?type=PVZ&city_code=" + region.cityCode,
+  const filter = region.fias ? "fias_guid=" + region.fias : "city_code=" + region.cityCode;
+  const data = await request("https://api.cdek.ru/v2/deliverypoints?type=PVZ&" + filter,
     {headers: {Authorization: "Bearer " + auth.access_token}});
-  type Office = {code: string; is_handout?: boolean; location: {city_code: number; address_full: string}};
-  return data.filter((p: Office) => p.location.city_code === region.cityCode && p.is_handout !== false)
-    .map((p: Office) => ({id: p.code, address: p.location.address_full}));
+  type Office = {code: string; is_handout?: boolean; work_time?: string; location: {
+    city_code: number; fias_guid?: string; address_full: string; postal_code?: string; latitude?: number; longitude?: number}};
+  return data.filter((p: Office) => p.is_handout !== false && (region.fias ?
+    !p.location.fias_guid || p.location.fias_guid.toLowerCase() === region.fias : p.location.city_code === region.cityCode))
+    .map((p: Office) => ({id: p.code, address: p.location.address_full, postcode: p.location.postal_code,
+      lat: p.location.latitude, lon: p.location.longitude, hours: p.work_time}));
 }
 
 export async function points(service: unknown, city: unknown) {
-  const region = regions().find(r => r.service === service && r.city === city);
-  if (!region || !available(region)) throw new CheckoutError(400, "delivery");
+  if (typeof city !== "string" || (service !== "yandex" && service !== "cdek" && service !== "ozon"))
+    throw new CheckoutError(400, "delivery");
+  const region = regions().find(r => r.service === service && r.city === city) ??
+    {service, city, fias: directory.get(city)?.guid};
+  if (!available(region)) throw new CheckoutError(400, "delivery");
   const rows = await carrierPoints(region);
   const seen = new Set<string>();
   return rows.map(p => {
     const id = field(p.id, 128), address = field(p.address, 600);
     if (!id || !address || seen.has(id)) throw new Error();
     seen.add(id);
-    return {id, address};
+    const result: Point = {id, address};
+    if (typeof p.lat === "number" && typeof p.lon === "number" &&
+        Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180 && (p.lat || p.lon)) {
+      result.lat = p.lat;
+      result.lon = p.lon;
+    }
+    if (typeof p.hours === "string" && p.hours.trim()) result.hours = p.hours.trim().slice(0, 500);
+    if (typeof p.postcode === "string" && /^\d{6}$/.test(p.postcode)) result.postcode = p.postcode;
+    return result;
   });
 }
 
@@ -102,7 +170,7 @@ export async function resolveDelivery(input: Record<string, unknown>) {
     if (address && input.address === address) return {service, city: "", id: "", address, cost: 0};
   } else if (typeof service === "string" && typeof city === "string" && typeof id === "string") {
     const point = (await points(service, city)).find(p => p.id === id);
-    if (point && input.address === point.address) return {service, city, ...point, cost: 50000};
+    if (point && input.address === point.address) return {service, city, id, address: point.address, cost: 50000};
   }
   throw new CheckoutError(409, "delivery");
 }

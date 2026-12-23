@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { money } from "./Cart";
-import { services } from "./Checkout";
+import { services } from "./DeliveryPicker";
 
 type Order = {
   number: string; created_at: string; total: string; status: "paid" | "canceled" | "awaiting_payment";

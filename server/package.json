@@ -12,6 +12,7 @@
     "heic-decode": "^2.1.0",
     "pg": "^8.23.1",
     "qrcode": "^1.5.4",
+    "russia-cities-data": "^1.0.6",
     "saxes": "^6.0.0",
     "sharp": "^0.34.5",
     "yazl": "^3.3.1"
