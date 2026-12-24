@@ -106,7 +106,7 @@ test("checkout, retry, verified notifications and guest isolation", async t => {
   const app = express();
   app.set("trust proxy", "loopback");
   app.use(express.json());
-  installCheckout(app, async () => {}, (_req, res) => res.sendStatus(401));
+  installCheckout(app, async () => {}, (req, res, next) => req.headers.test === "1" ? next() : res.sendStatus(401));
   const server = app.listen(0, "127.0.0.1");
   await once(server, "listening");
   t.after(async () => { server.close(); await pool.end(); });
@@ -240,6 +240,16 @@ test("checkout, retry, verified notifications and guest isolation", async t => {
   assert.equal((await (await pay({}, key())).json()).error, "price");
   assert.equal((await pay({items:[{...item, expectedPrice:21235}], expectedTotal:42470}, key())).status, 200);
   assert.equal(posts.at(-1).body.amount.value, "424.70");
+  const headers = {test: "1"};
+  const list = async () => (await http(base + "/admin/orders", {headers})).json();
+  const remove = number => http(base + "/admin/orders/" + number, {method: "DELETE", headers});
+  const before = await list();
+  assert.equal((await http(base + "/admin/orders/" + first.number, {method:"DELETE"})).status, 401);
+  assert.equal((await remove("abc")).status, 400);
+  assert.equal((await remove(first.number)).status, 204);
+  assert.equal((await remove(first.number)).status, 404);
+  assert.deepEqual(await list(), before.filter(o => o.number !== first.number));
+  assert.equal((await (await api("status")).json()).status, "succeeded");
   await pool.query("UPDATE ozon_products SET hidden=true");
   assert.equal((await pay({}, key())).status, 409);
 });

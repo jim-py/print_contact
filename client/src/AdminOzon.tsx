@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 type State = {
   configured: boolean; running: boolean; updated: string | null; complete: string | null;
-  products: { id: string; sku: string; title: string; offer: string; hidden: boolean; price: number | null }[];
+  products: { id: string; sku: string; title: string; offer: string; hidden: boolean; price: number | null; photo: string | null }[];
   runs: { finished: string; full_sync: boolean; error: string | null; count: number | null }[];
 };
 
@@ -27,13 +27,15 @@ function PriceEditor({product, busy, save}: {
       setStatus("Сохранено");
     } else setStatus("Не удалось сохранить цену");
   }}>
-    <label>Цена сайта, ₽
-      <input inputMode="decimal" autoComplete="off" disabled={busy} value={text}
+    <label>
+      <input inputMode="decimal" autoComplete="off" disabled={busy} value={text} placeholder="Цена"
         aria-label={"Цена сайта, ₽ — " + product.title} aria-invalid={!valid}
         onChange={e => { setDraft(e.target.value); setStatus(""); }} />
+      <span>₽</span>
     </label>
-    <button disabled={busy || !valid || value === product.price}>Сохранить</button>
-    {!valid ? <small role="alert">Укажите цену от 0,01 ₽, до двух знаков после запятой.</small> :
+    {draft !== undefined && value !== product.price &&
+      <button className="admin-primary" disabled={busy || !valid}>Сохранить</button>}
+    {!valid ? <small role="alert">От 0,01 ₽, до двух знаков после запятой</small> :
       status && <small role="status">{status}</small>}
   </form>;
 }
@@ -82,33 +84,45 @@ export default function AdminOzon({onUnauthorized}: {onUnauthorized: () => void}
     } finally { setBusy(false); }
   }
 
+  const [query, setQuery] = useState("");
+  const search = query.trim().toLowerCase();
+  const products = state?.products.filter(p => [p.title, p.offer, p.sku].some(s => s.toLowerCase().includes(search)));
+
   return <section className="ozon-panel">
-    <h2>Синхронизация Ozon</h2>
+    <div className="admin-tools">
+      <h2>Товары <small>{state?.products.length}</small></h2>
+      <button disabled={busy || !state?.configured || state.running} onClick={() => void change("sync")}>
+        {state?.running ? "Обновление…" : "Обновить из Ozon"}
+      </button>
+    </div>
     {error && <p role="alert" className="admin-error">{error}</p>}
     {actionError && <p role="alert" className="admin-error">{actionError}</p>}
     {!state && !error && <p>Загрузка…</p>}
     {state && <>
-      {!state.configured && <p>Для подключения задайте OZON_CLIENT_ID и OZON_API_KEY на сервере и перезапустите его.</p>}
-      <p>Список товаров обновляется каждые 15 минут, весь каталог — каждые 6 часов.</p>
-      <p>Последнее обновление — {date(state.updated)}<br/>Полная загрузка — {date(state.complete)}</p>
+      {!state.configured && <p>Подключите Ozon в настройках сервера.</p>}
       {!state.updated && <p>На сайте пока отображается исходный каталог.</p>}
       {state.runs[0]?.error && <p className="admin-error" role="alert">{state.runs[0].error}</p>}
-      <button disabled={busy || state.running || !state.configured} onClick={() => void change("sync")}>
-        {state.running ? "Обновление…" : "Обновить весь каталог"}
-      </button>
-      <details>
-        <summary>Журнал синхронизации</summary>
-        {state.runs.length === 0 && <p>Запусков пока нет.</p>}
-        {state.runs.map(run => <p key={run.finished}>{date(run.finished)} · {run.full_sync ? "Полная" : "Список товаров"} · {run.error ?? `Товаров — ${run.count}`}</p>)}
+      <details className="ozon-history">
+        <summary>Синхронизация · {date(state.updated)}</summary>
+        <p>Список обновляется каждые 15 минут, весь каталог — каждые 6 часов. Цены сайта сохраняются.</p>
+        <p>Полная загрузка — {date(state.complete)}</p>
+        {state.runs.map(run => <p key={run.finished}>{date(run.finished)} · {run.full_sync ? "Полная" : "Список"} · {run.error ?? `Товаров — ${run.count}`}</p>)}
       </details>
-      <h3>На сайте {state.products.filter(p => !p.hidden && p.price).length} из {state.products.length} загруженных товаров</h3>
-      <p>Цена берётся из Ozon только при первом импорте. Меняйте её здесь — синхронизация сохранит ваши цены.</p>
-      {state.products.map(p => <div key={p.id} className="ozon-row">
-        <div>{p.title}
-          <small>{p.offer} · SKU {p.sku}{p.hidden ? " · Скрыт" : !p.price ? " · Нужна цена для публикации" : ""}</small>
+      <input className="admin-search" type="search" aria-label="Поиск товаров" placeholder="Название, артикул или SKU"
+        value={query} onChange={e => setQuery(e.target.value)} />
+      {!products?.length && <p>{search ? "Ничего не найдено" : "Товаров пока нет"}</p>}
+      {products?.map(p => <div key={p.id} className="ozon-row">
+        <div className="ozon-thumb">
+          {p.photo && <img key={p.photo} loading="lazy" src={"/api/products/images/" + p.photo} alt=""
+            onError={e => { e.currentTarget.hidden = true; }} />}
+        </div>
+        <div className="ozon-name">{p.title}
+          <small>{p.offer} · SKU {p.sku}</small>
+          {(p.hidden || !p.price) && <small className="ozon-note">{p.hidden ? "Скрыт" : "Нужна цена для публикации"}</small>}
         </div>
         <PriceEditor product={p} busy={busy} save={price => change(p.id, {price})} />
-        <button disabled={busy || (p.hidden && !p.price)} onClick={() => void change(p.id, {hidden: !p.hidden})}>{p.hidden ? "Показать" : "Скрыть"}</button>
+        <button className="admin-quiet" disabled={busy || (p.hidden && !p.price)}
+          onClick={() => void change(p.id, {hidden: !p.hidden})}>{p.hidden ? "Показать" : "Скрыть"}</button>
       </div>)}
     </>}
   </section>;

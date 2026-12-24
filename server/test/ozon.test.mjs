@@ -99,6 +99,7 @@ test("Ozon import, caching, admin visibility and recovery", async t => {
   const state = await (await call("/admin/ozon", {headers:{test:"1"}})).json();
   assert.match(state.runs[0].error, /Нет данных/);
   assert.equal(state.products.find(p => p.id === "1").price, 230.05);
+  assert.equal(state.products.find(p => p.id === "1").photo, product.photos[0]);
   assert.equal(state.products.find(p => p.id === "2").price, null);
   broken = false;
   archived = true;

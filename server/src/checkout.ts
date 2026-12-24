@@ -188,6 +188,14 @@ export function installCheckout(app: Express, prepare: () => Promise<void>, auth
     res.sendStatus(200);
   }));
   app.get("/admin/orders", auth, handle(async (_req, res) => {
-    res.json((await pool.query("SELECT number,created_at,status,total,details FROM shop_orders ORDER BY number DESC LIMIT 100")).rows);
+    res.json((await pool.query(`SELECT number,created_at,status,total,details FROM shop_orders
+      WHERE deleted_at IS NULL ORDER BY number DESC LIMIT 100`)).rows);
+  }));
+  app.delete("/admin/orders/:number", auth, handle(async (req, res) => {
+    const number = req.params.number;
+    if (typeof number !== "string" || !/^[1-9]\d{0,18}$/.test(number) || BigInt(number) > 9223372036854775807n) invalid();
+    // Keep ownership and payment attempts intact for retries and late notifications.
+    const result = await pool.query("UPDATE shop_orders SET deleted_at=now() WHERE number=$1 AND deleted_at IS NULL", [number]);
+    res.sendStatus(result.rowCount ? 204 : 404);
   }));
 }

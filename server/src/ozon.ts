@@ -101,7 +101,7 @@ export function installOzon(app: Express, prepare: () => Promise<void>, auth: Re
       const state = (await pool.query(history)).rows[0];
       const runs = (await pool.query("SELECT * FROM ozon_runs ORDER BY finished DESC LIMIT 20")).rows;
       const products = (await pool.query(`SELECT id,hidden,data->>'sku' AS sku,data->>'offer' AS offer,
-        data->>'title' AS title,data->'price' AS price
+        data->>'title' AS title,data->'price' AS price,data->'photos'->>0 AS photo
         FROM ozon_products WHERE active ORDER BY id DESC`)).rows;
       res.set("Cache-Control", "no-store").json({...state, configured: configured(), running, products, runs});
     } catch { unavailable(res); }

@@ -156,7 +156,7 @@ a {
 }
 
 .admin-panel {
-  width: min(100%, 880px);
+  width: min(100%, 980px);
   margin-inline: auto;
   padding: clamp(16px, 4vw, 32px);
   border: 1px solid var(--border);
@@ -202,19 +202,41 @@ a {
   cursor: default;
 }
 
+.admin-header h1:has(img) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 26px;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+.admin-header .brand-mark { width: 40px; }
 .admin-nav {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 24px;
-  padding-bottom: 14px;
+  gap: 4px;
+  margin-bottom: 28px;
+  padding-bottom: 16px;
   border-bottom: 1px solid var(--border);
 }
-
-.admin-nav button[aria-pressed="true"] {
+.admin-panel .admin-quiet, .admin-nav button {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-muted);
+  font-size: 14px;
+  padding-inline: 10px;
+}
+.admin-nav button[aria-pressed="true"], .admin-panel .admin-primary {
   border-color: var(--accent);
-  background: var(--accent-muted);
-  color: var(--accent-strong);
+  background: var(--accent);
+  color: white;
+}
+.admin-panel .admin-primary:hover:not(:disabled),
+.admin-nav button[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--accent-strong);
+}
+@media (max-width: 760px) {
+  .admin-nav { display: grid; grid-template-columns: repeat(3, 1fr); }
+  .admin-nav button { padding-inline: 0; font-size: clamp(12px, 3.4vw, 14px); }
 }
 
 .admin-panel h2 {
@@ -836,41 +858,72 @@ html:has(.examples[open]) {
 }
 .product-card details p { white-space: pre-line; }
 .product-card summary, .ozon-panel summary { cursor: pointer; }
-.ozon-panel { overflow-wrap: anywhere; }
-.ozon-panel details { margin: 20px 0; }
-.ozon-row {
+.ozon-panel, .admin-orders { overflow-wrap: anywhere; }
+.admin-tools {
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
   align-items: center;
-  gap: 12px;
-  padding: 14px 0;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.admin-tools h2 { margin: 0; }
+.admin-tools small, .ozon-history, .ozon-row small, .admin-order time, .admin-order small {
+  color: var(--text-muted);
+  font: 400 13px/1.5 "Segoe UI", system-ui, sans-serif;
+}
+.admin-tools small { display: inline-block; vertical-align: middle; }
+.admin-tools button, .ozon-price button, .order-confirm button { font-size: 14px; border-radius: 12px; }
+.ozon-history { margin-bottom: 16px; }
+.ozon-history summary { width: fit-content; padding-block: 4px; }
+.admin-search, .ozon-price input {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-solid);
+  color: var(--text);
+  font: inherit;
+}
+.admin-search { margin-bottom: 14px; background: var(--page-bg); }
+.ozon-row {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) auto 88px;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 0;
   border-top: 1px solid var(--border);
 }
-.ozon-row div { flex: 1 1 220px; }
-.ozon-row small { display: block; margin-top: 6px; color: var(--text-muted); }
+.ozon-thumb {
+  aspect-ratio: 4 / 5;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--surface-muted);
+}
+.ozon-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.ozon-name { font-weight: 500; line-height: 1.4; }
+.ozon-name small { display: block; margin-top: 4px; }
 .ozon-price {
-  display: grid;
-  grid-template-columns: minmax(0, 130px) auto;
-  gap: 4px 8px;
-  align-items: end;
-  max-width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: end;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 245px;
 }
-.ozon-price label { font-size: 14px; color: var(--text-muted); }
-.ozon-price input {
-  width: 100%;
-  margin-top: 5px;
-  padding: 8px 10px;
-  min-height: 44px;
-  border: 1px solid var(--control-border);
-  border-radius: 8px;
-  background: var(--page-bg);
-  color: var(--text);
-  font-family: inherit;
-  font-size: 16px;
+.ozon-price label { position: relative; width: 126px; }
+.ozon-price input { text-align: right; padding-right: 30px; }
+.ozon-price label span { position: absolute; right: 12px; top: 11px; color: var(--text-muted); pointer-events: none; }
+.ozon-price small { width: 100%; text-align: right; }
+.ozon-price small[role=alert], .ozon-row .ozon-note { color: var(--accent-strong); }
+@media (max-width: 760px) {
+  .ozon-row { grid-template-columns: 58px 1fr auto; gap: 10px; }
+  .ozon-name { grid-column: 2 / -1; }
+  .ozon-price { grid-column: 1 / 3; justify-content: start; max-width: none; }
+  .ozon-price small { text-align: left; }
+  .ozon-price label { max-width: 100%; }
 }
-.ozon-price small { grid-column: 1 / -1; max-width: 230px; }
-.ozon-price small[role=alert] { color: var(--accent-strong); }
 
 .product-gallery {
   position: relative;

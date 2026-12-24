@@ -26,19 +26,70 @@ export default function AdminOrders({onUnauthorized}: {onUnauthorized: () => voi
     }).catch(() => { if (!controller.signal.aborted) setError(true); });
     return () => controller.abort();
   }, [onUnauthorized, refresh]);
-  return <section className="shop-page">
-    <h2>Заказы</h2>
-    <p>Последние 100 заказов · Тестовый режим</p>
-    <button type="button" onClick={() => reload(refresh + 1)}>Обновить</button>
+  const [confirm, setConfirm] = useState<string>();
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState(false);
+
+  async function remove(number: string) {
+    setDeleting(true);
+    setDeleteError(false);
+    try {
+      const res = await fetch("/api/admin/orders/" + number, {method: "DELETE"});
+      if (res.status === 401) return onUnauthorized();
+      if (!res.ok && res.status !== 404) throw new Error();
+      setOrders(current => current?.filter(order => order.number !== number));
+      setConfirm(undefined);
+    } catch {
+      setDeleteError(true);
+    } finally { setDeleting(false); }
+  }
+
+  return <section className="admin-orders">
+    <div className="admin-tools">
+      <h2>Заказы <small>Тестовый режим</small></h2>
+      <button disabled={deleting || (!orders && !error)} onClick={() => {
+        setConfirm(undefined);
+        setOrders(undefined);
+        reload(refresh + 1);
+      }}>Обновить</button>
+    </div>
     {error ? <p role="alert">Не удалось загрузить заказы</p> : !orders ? <p>Загрузка…</p> :
       !orders.length ? <p>Заказов пока нет</p> : orders.map(order => {
         const {contact, delivery, items} = order.details;
-        return <details key={order.number} className="admin-order">
-          <summary>№ {order.number} · {new Date(order.created_at).toLocaleString("ru-RU")} · {status[order.status]} · {money(Number(order.total))}</summary>
-          {items.map(item => <p key={item.sku}>{item.title} ({item.sku}) · {item.quantity} × {money(item.price)}</p>)}
-          <p>{[services[delivery.service], delivery.city, delivery.address, delivery.id, money(delivery.cost)].filter(Boolean).join(" · ")}</p>
-          <p>{[contact.name, contact.phone, contact.email, contact.telegram && "@" + contact.telegram].filter(Boolean).join(" · ")}</p>
-          <p className="shop-copy">{contact.comment}</p>
+        return <details key={order.number} className="admin-order" onToggle={e => {
+          if (!e.currentTarget.open && confirm === order.number && !deleting) setConfirm(undefined);
+        }}>
+          <summary>
+            <span>№ {order.number}<time dateTime={order.created_at}>{new Date(order.created_at).toLocaleString("ru-RU", {
+              dateStyle: "short", timeStyle: "short"
+            })}</time></span>
+            <span className={"order-state " + order.status}>{status[order.status]}</span>
+            <strong>{money(Number(order.total))}</strong>
+          </summary>
+          <div className="order-info">
+            {items.map(item => <div className="order-line" key={item.sku}>
+              <span>{item.title} <small>SKU {item.sku}</small></span><span>{item.quantity} × {money(item.price)}</span>
+            </div>)}
+            <div className="order-line">
+              <span>{[services[delivery.service], delivery.city, delivery.address, delivery.id].filter(Boolean).join(" · ")}</span>
+              <span>{money(delivery.cost)}</span>
+            </div>
+            <p>{[contact.name, contact.phone, contact.email, contact.telegram && "@" + contact.telegram].filter(Boolean).join(" · ")}</p>
+            {contact.comment && <p className="shop-copy">{contact.comment}</p>}
+            {confirm !== order.number ?
+              <button className="admin-quiet" disabled={deleting} onClick={() => {
+                setConfirm(order.number);
+                setDeleteError(false);
+              }}>Удалить из списка</button> :
+              <div className="order-confirm">
+                <p>Удалить заказ № {order.number} из списка? Платёж останется без изменений.</p>
+                {deleteError && <p role="alert">Не удалось удалить заказ. Попробуйте ещё раз.</p>}
+                <button disabled={deleting} onClick={() => setConfirm(undefined)}>Отмена</button>
+                <button className="admin-primary" disabled={deleting} onClick={() => void remove(order.number)}>
+                  {deleting ? "Удаление…" : "Удалить"}
+                </button>
+              </div>}
+          </div>
         </details>;
       })}
   </section>;

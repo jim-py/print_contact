@@ -88,6 +88,7 @@ export async function initializeDatabase(legacyVisits: string) {
         status text NOT NULL DEFAULT 'awaiting_payment',
         created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
       );
+      ALTER TABLE shop_orders ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
       CREATE TABLE IF NOT EXISTS payment_attempts (
         id uuid PRIMARY KEY, order_id uuid NOT NULL REFERENCES shop_orders(id),
         payment_id text UNIQUE, shop_id text NOT NULL, payload jsonb NOT NULL,

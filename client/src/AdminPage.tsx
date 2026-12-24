@@ -140,16 +140,16 @@ export default function AdminPage({ accessKey }: { accessKey: string | null }) {
   }
 
   const setup = status === "setup";
-  const title = status === "ready" ? "Админка"
+  const title = status === "ready" ? "Литера"
     : setup ? "Создание администратора" : "Вход в админку";
 
   return (
     <main className="page-shell">
       <section className="admin-panel" aria-labelledby="admin-title">
         <header className="admin-header">
-          <h1 id="admin-title">{title}</h1>
+          <h1 id="admin-title">{status === "ready" && <img className="brand-mark" src="/litera-icon.png" alt="" />} {title}</h1>
           {status === "ready" && (
-            <button type="button" disabled={busy} onClick={() => void signOut()}>Выйти</button>
+            <button className="admin-quiet" type="button" disabled={busy} onClick={() => void signOut()}>Выйти</button>
           )}
         </header>
         {status === "loading" && <p role="status">Загрузка…</p>}
