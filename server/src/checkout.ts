@@ -23,7 +23,7 @@ export function contacts(input: Record<string, unknown>) {
   return {name, phone, email, telegram, comment};
 }
 
-type Product = {sku: number | string; title: string; price: number; offer?: string; stock?: number};
+type Product = {sku: number | string; title: string; price: number; offer?: string};
 async function catalog(skus: string[]) {
   const {rows} = await pool.query(
     "SELECT EXISTS(SELECT 1 FROM ozon_runs WHERE error IS NULL AND finished IS NOT NULL) AS published");
@@ -31,7 +31,8 @@ async function catalog(skus: string[]) {
     const file = new URL("../../client/src/products.json", import.meta.url);
     return JSON.parse(await readFile(file, "utf8")) as Product[];
   }
-  const result = await pool.query("SELECT data FROM ozon_products WHERE active AND NOT hidden AND data->>'sku'=ANY($1)", [skus]);
+  const result = await pool.query(`SELECT data FROM ozon_products WHERE active AND NOT hidden
+    AND (data->>'price')::numeric > 0 AND data->>'sku'=ANY($1)`, [skus]);
   return result.rows.map(row => row.data as Product);
 }
 
@@ -54,7 +55,7 @@ async function quote(input: Request["body"]) {
     const quantity = input.items[index].quantity;
     if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 999) invalid();
     const product = products.find(p => String(p.sku) === sku);
-    if (!product || quantity > (product.stock ?? 999)) throw new CheckoutError(409, "stock");
+    if (!product) throw new CheckoutError(409, "stock");
     const price = kopecks(product.price);
     subtotal += price * quantity;
     return {sku, quantity, title: product.title, offer: product.offer ?? "", price};

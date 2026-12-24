@@ -63,18 +63,24 @@ export async function downloadImage(source: string) {
 type Id = string | number;
 type Info = {
   id: Id; sku: Id; offer_id: string; name: string; is_archived: boolean; is_autoarchived?: boolean;
-  price: string; old_price: string; currency_code: string;
+  price?: string; currency_code?: string;
   primary_image: string[] | string; images: string[];
   description_category_id: Id; type_id: Id;
   statuses?: { is_created?: boolean; status_failed?: string };
 };
-type Stock = { product_id: Id; stocks: { present: number; reserved: number }[] };
 type Attributes = { id: Id; attributes: unknown[]; complex_attributes?: unknown[] };
 export type Product = {
-  id: string; sku: string; offer: string; title: string; price: number; oldPrice: number;
-  stock: number; photos: string[]; description: string; categoryId: Id; typeId: Id;
+  id: string; sku: string; offer: string; title: string; price: number | null;
+  photos: string[]; description: string; categoryId: Id; typeId: Id;
   attributes: unknown[]; complexAttributes: unknown[];
 };
+
+export function sitePrice(value: unknown): number | null {
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  const rubles = String(value).trim().replace(",", ".");
+  if (!/^\d{1,10}(?:\.\d{1,2})?$/.test(rubles) || Number(rubles) <= 0) return null;
+  return Number(rubles);
+}
 
 async function listIds() {
   const ids = new Set<string>();
@@ -106,7 +112,6 @@ export async function readCatalog(previous: Map<string, Product>, full: boolean,
     const product_id = ids.slice(offset, offset + 100);
     const filter = {product_id, visibility: "ALL"};
     const items: Info[] = (await seller("/v3/product/info/list", {product_id})).items;
-    const stocks: Stock[] = (await seller("/v4/product/info/stocks", {filter, limit: 100})).items;
     const attrs: Attributes[] = full || product_id.some(id => !previous.has(id))
       ? (await seller("/v4/product/info/attributes", {filter, limit: 100})).result : [];
 
@@ -118,16 +123,9 @@ export async function readCatalog(previous: Map<string, Product>, full: boolean,
       if (sku === "0") continue;
       if (!/^[1-9]\d{0,18}$/.test(sku) || !item.name || !item.offer_id)
         throw new SyncError("Неполная карточка товара " + id);
-      const price = Number(item.price);
-      const oldPrice = Number(item.old_price || 0);
-      if (item.currency_code !== "RUB" || !Number.isFinite(price) || !Number.isFinite(oldPrice))
-        throw new SyncError("Проверьте цену и валюту товара " + id);
-      if (price <= 0) continue;
-      const balances = stocks.find(row => String(row.product_id) === id)?.stocks;
-      const stock = balances?.reduce((sum, s) => sum + Math.max(0, s.present - s.reserved), 0);
-      if (stock === undefined || !Number.isSafeInteger(stock)) throw new SyncError("Нет остатков товара " + id);
-      const current = {price, oldPrice, stock, sku, id, offer: item.offer_id, title: item.name};
       const saved = previous.get(id);
+      const price = saved ? saved.price : item.currency_code === "RUB" ? sitePrice(item.price) : null;
+      const current = {price, sku, id, offer: item.offer_id, title: item.name};
       if (!full && saved) {
         products.push({...saved, ...current});
         continue;

@@ -49,8 +49,8 @@ function unitPrice(price: number) {
   return Number(rubles + cents.padEnd(2, "0").slice(0, 2));
 }
 
-function limit(product: Product, count: number) {
-  return Math.max(0, Math.min(count, product.stock ?? 999, 999));
+function limit(count: number) {
+  return Math.max(0, Math.min(count, 999));
 }
 
 export function useCart(catalog: Product[] | null) {
@@ -66,12 +66,12 @@ export function useCart(catalog: Product[] | null) {
   }, []);
 
   function quantity(product: Product) {
-    return limit(product, counts[product.sku] ?? 0);
+    return limit(counts[product.sku] ?? 0);
   }
 
   function change(product: Product, delta: number) {
     const next = {...counts};
-    const count = limit(product, quantity(product) + delta);
+    const count = limit(quantity(product) + delta);
     if (count) next[product.sku] = count;
     else delete next[product.sku];
     try { saveCart(next); } catch { /* Storage is disabled. */ }
@@ -103,7 +103,7 @@ export function Quantity({product, cart}: {product: Product; cart: Cart}) {
   return <div className="cart-stepper" role="group" aria-label={product.title}>
     <button type="button" aria-label="Уменьшить количество" onClick={() => cart.change(product, -1)}>−</button>
     <span aria-live="polite">{count}</span>
-    <button type="button" aria-label="Увеличить количество" disabled={count === product.stock || count >= 999}
+    <button type="button" aria-label="Увеличить количество" disabled={count >= 999}
       onClick={() => cart.change(product, 1)}>+</button>
   </div>;
 }

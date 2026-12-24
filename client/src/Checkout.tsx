@@ -150,7 +150,7 @@ function OrderForm() {
     <h1>{steps[step]}</h1>
     {message && step < 3 && <p role="alert">{message}</p>}
     {resume && <p><a href="/checkout/result">Проверить начатую оплату →</a></p>}
-    {step === 0 && changed && <p role="alert">Остатки изменились. Проверьте доступное количество.{" "}
+    {step === 0 && changed && <p role="alert">Состав корзины изменился. Проверьте товары и количество.{" "}
       <button className="checkout-link" onClick={() => {
         saveCart(Object.fromEntries(cart.items.map(({product}) => [product.sku, cart.quantity(product)])));
         location.reload();

@@ -231,6 +231,15 @@ test("checkout, retry, verified notifications and guest isolation", async t => {
   await pool.query("UPDATE payment_attempts SET created_at=now()-interval '25 hours' WHERE id=$1", [last.id]);
   assert.equal((await api("status", undefined, expired)).status, 409);
   await pool.query("INSERT INTO ozon_runs(full_sync) VALUES(true)");
-  await pool.query("INSERT INTO ozon_products(id,data) VALUES ('1',$1)", [{sku:item.sku,title:"Test",price:300,stock:1}]);
+  await pool.query("INSERT INTO ozon_products(id,data) VALUES ('1',$1)", [{sku:item.sku,title:"Test",price:300,stock:0}]);
+  address = "192.0.2.4";
+  mode = "pending";
+  assert.equal((await pay({}, key())).status, 200);
+  assert.equal(posts.at(-1).body.amount.value, "600.00");
+  await pool.query("UPDATE ozon_products SET data=jsonb_set(data,'{price}','212.35')");
+  assert.equal((await (await pay({}, key())).json()).error, "price");
+  assert.equal((await pay({items:[{...item, expectedPrice:21235}], expectedTotal:42470}, key())).status, 200);
+  assert.equal(posts.at(-1).body.amount.value, "424.70");
+  await pool.query("UPDATE ozon_products SET hidden=true");
   assert.equal((await pay({}, key())).status, 409);
 });

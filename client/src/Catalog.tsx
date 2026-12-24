@@ -69,8 +69,8 @@ export function PriceSection() {
 type ProductActions = { onOpen: (href: string) => void };
 
 export type Product = {
-  sku: string; title: string; price: number; oldPrice: number; photos: string[];
-  stock?: number; description?: string; offer?: string;
+  sku: string; title: string; price: number; oldPrice?: number; photos: string[];
+  description?: string; offer?: string;
 };
 const local: Product[] = products.map(p => ({
   ...p, sku: String(p.sku),
@@ -114,17 +114,16 @@ function ProductCard({ product, onOpen, cart }: ProductActions & { product: Prod
       </div>
       <div className="product-price">
         <strong>{price.toLocaleString("ru-RU")} ₽</strong>
-        {oldPrice > price && <s>{oldPrice.toLocaleString("ru-RU")} ₽</s>}
+        {oldPrice !== undefined && oldPrice > price && <s>{oldPrice.toLocaleString("ru-RU")} ₽</s>}
       </div>
       <h3>{title}</h3>
-      {product.stock !== undefined && <small>{product.stock ? "В наличии" : "Нет в наличии"}</small>}
       {product.description && <details>
         <summary>Описание</summary>
         <p>{product.description}</p>
         <small>Артикул продавца · {product.offer}</small>
       </details>}
       <div className="product-actions">
-        {product.stock !== 0 && <Quantity product={product} cart={cart} />}
+        <Quantity product={product} cart={cart} />
         <a href={href} target="_blank" rel="noreferrer" onClick={() => onOpen(href)}
         aria-label={`Открыть на Ozon — ${title}`}>На Ozon <span aria-hidden="true">↗</span></a>
       </div>

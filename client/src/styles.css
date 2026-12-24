@@ -849,6 +849,28 @@ html:has(.examples[open]) {
 }
 .ozon-row div { flex: 1 1 220px; }
 .ozon-row small { display: block; margin-top: 6px; color: var(--text-muted); }
+.ozon-price {
+  display: grid;
+  grid-template-columns: minmax(0, 130px) auto;
+  gap: 4px 8px;
+  align-items: end;
+  max-width: 100%;
+}
+.ozon-price label { font-size: 14px; color: var(--text-muted); }
+.ozon-price input {
+  width: 100%;
+  margin-top: 5px;
+  padding: 8px 10px;
+  min-height: 44px;
+  border: 1px solid var(--control-border);
+  border-radius: 8px;
+  background: var(--page-bg);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 16px;
+}
+.ozon-price small { grid-column: 1 / -1; max-width: 230px; }
+.ozon-price small[role=alert] { color: var(--accent-strong); }
 
 .product-gallery {
   position: relative;
