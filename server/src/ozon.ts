@@ -81,17 +81,19 @@ export function installOzon(app: Express, prepare: () => Promise<void>, auth: Re
       if (!(await pool.query(history)).rows[0].updated) return void res.sendStatus(204);
       // Rank before filtering so hiding a variant never shifts its card on the storefront.
       const {rows} = await pool.query(`WITH ranked AS (
-          SELECT data,variant,hidden,id,
+          SELECT data,variant,hidden,id,comment_label,
             first_value(display_order) OVER card AS rank,
             first_value(id) OVER card AS anchor
           FROM ozon_products WHERE active
           WINDOW card AS (PARTITION BY coalesce(variant->>'id',id) ORDER BY display_order NULLS LAST,id DESC)
         )
-        SELECT data - ARRAY['attributes','complexAttributes','id','stock','oldPrice'] AS product,variant
+        SELECT data - ARRAY['attributes','complexAttributes','id','stock','oldPrice'] AS product,variant,comment_label
         FROM ranked WHERE NOT hidden AND (data->>'price')::numeric > 0
         ORDER BY rank NULLS LAST,anchor DESC,id DESC`);
-      res.json(rows.map(({product, variant}) => variant
-        ? {...product, variant, title: variant.title + " · " + variant.label} : product));
+      res.json(rows.map(({product, variant, comment_label}) => ({
+        ...product, ...(variant && {variant, title: variant.title + " · " + variant.label}),
+        ...(comment_label && {commentLabel: comment_label})
+      })));
     } catch { unavailable(res); }
   });
 
@@ -110,7 +112,7 @@ export function installOzon(app: Express, prepare: () => Promise<void>, auth: Re
     try {
       const state = (await pool.query(history)).rows[0];
       const runs = (await pool.query("SELECT * FROM ozon_runs ORDER BY finished DESC LIMIT 20")).rows;
-      const products = (await pool.query(`SELECT id,hidden,variant,data->>'sku' AS sku,data->>'offer' AS offer,
+      const products = (await pool.query(`SELECT id,hidden,variant,comment_label AS "commentLabel",data->>'sku' AS sku,data->>'offer' AS offer,
         data->>'title' AS title,data->'price' AS price,data->'photos'->>0 AS photo
         FROM ozon_products WHERE active ORDER BY display_order NULLS LAST, id DESC`)).rows;
       res.set("Cache-Control", "no-store").json({...state, configured: configured(), running, products, runs});
@@ -175,12 +177,19 @@ export function installOzon(app: Express, prepare: () => Promise<void>, auth: Re
     res.sendStatus(launch(true) ? 202 : 409);
   });
   app.patch("/admin/ozon/:id", async (req, res) => {
-    const {hidden, price} = req.body ?? {};
+    const {hidden, price, commentLabel} = req.body ?? {};
+    if ([hidden, price, commentLabel].filter(v => v !== undefined).length !== 1)
+      return void res.sendStatus(400);
     const value = sitePrice(price);
-    if (price === undefined ? typeof hidden !== "boolean" : hidden !== undefined || value === null)
+    if ((hidden !== undefined && typeof hidden !== "boolean") || (price !== undefined && value === null) ||
+        (commentLabel != null && (typeof commentLabel !== "string" || !commentLabel.trim() ||
+          commentLabel.length > 120 || /[\u0000-\u001f]/.test(commentLabel))))
       return void res.sendStatus(400);
     try {
-      const result = value === null
+      const result = commentLabel !== undefined
+        ? await pool.query("UPDATE ozon_products SET comment_label=$2 WHERE id=$1 AND active",
+          [req.params.id, commentLabel?.trim() ?? null])
+        : value === null
         ? await pool.query("UPDATE ozon_products SET hidden=$2 WHERE id=$1 AND active", [req.params.id, hidden])
         : await pool.query("UPDATE ozon_products SET data=jsonb_set(data,'{price}',to_jsonb($2::numeric)) WHERE id=$1 AND active",
           [req.params.id, value]);

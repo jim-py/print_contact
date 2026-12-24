@@ -27,6 +27,7 @@ if (process.env.TRUST_PROXY === "true") {
 
 app.disable("x-powered-by");
 // Malformed checkout JSON must never reach Express's default error logger.
+app.use("/checkout/pay", express.json({ limit: "256kb" }));
 app.use("/checkout", express.json({ limit: "32kb" }));
 const checkoutError: express.ErrorRequestHandler = (_error, _req, res, _next) => {
   res.status(400).json({error: "invalid"});

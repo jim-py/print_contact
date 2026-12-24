@@ -8,14 +8,20 @@ import { contacts, installCheckout, kopecks } from "../src/checkout.ts";
 import { settings } from "../src/yookassa.ts";
 import { points, resolveDelivery } from "../src/delivery.ts";
 
-const person = {name: " Тест ", phone: "8 (900) 000-00-00"};
+const person = {name: " Тестов Тест ", phone: "8 (900) 000-00-00"};
 test("contacts and amounts", () => {
   for (const phone of ["89000000000", "+7 900 000 00 00", person.phone]) {
     assert.equal(contacts({...person, phone}).phone, "+79000000000");
   }
   for (const telegram of ["tester", "@tester"])
-    assert.equal(contacts({...person, telegram}).telegram, "tester");
-  for (const bad of [{name:" "}, {phone:""}, {phone:"8888"}, {phone:"abc89000000000"},
+    assert.equal(contacts({...person, telegram}).nickname, "tester");
+  for (const network of ["telegram", "vk", "max"]) {
+    const contact = contacts({...person, network, nickname:"@example_1"});
+    assert.equal(contact.network, network);
+    assert.equal(contact.nickname, "example_1");
+  }
+  for (const bad of [{name:" "}, {name:"Тест"}, {network:"other"}, {nickname:"@"},
+    {phone:""}, {phone:"8888"}, {phone:"abc89000000000"},
     {email:"test@"}, {telegram:"@"}, {name:"A".repeat(101)}, {comment:"!".repeat(1001)}])
     assert.throws(() => contacts({...person, ...bad}));
   assert.equal(contacts({...person, comment:"<>&'"}).comment, "<>&'");
@@ -251,6 +257,18 @@ test("checkout, retry, verified notifications and guest isolation", async t => {
   assert.equal(posts.at(-1).body.amount.value, "424.70");
   const headers = {test: "1"};
   const list = async () => (await http(base + "/admin/orders", {headers})).json();
+  const commentLabel = "Для какого тома?";
+  await pool.query("UPDATE ozon_products SET comment_label=$1 WHERE id='1'", [commentLabel]);
+  const sticker = {...item, expectedPrice:21235};
+  const buy = extras => pay({items:[{...sticker, ...extras}], expectedTotal:42470}, key());
+  for (const invalid of [{}, {commentLabel, comment:"   "}, {commentLabel:"Old", comment:"2"}]) {
+    assert.equal((await (await buy(invalid)).json()).error, "item_comment");
+  }
+  assert.equal((await buy({commentLabel, comment:" Том 2 "})).status, 200);
+  const saved = (await list())[0].details.items[0];
+  assert.equal(saved.commentLabel, commentLabel);
+  assert.equal(saved.comment, "Том 2");
+  assert.ok(!JSON.stringify(posts.at(-1).body).includes("Том 2"));
   const remove = number => http(base + "/admin/orders/" + number, {method: "DELETE", headers});
   const before = await list();
   assert.equal((await http(base + "/admin/orders/" + first.number, {method:"DELETE"})).status, 401);

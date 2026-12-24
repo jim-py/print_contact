@@ -5,7 +5,7 @@ import SortList from "./SortList";
 type State = {
   configured: boolean; running: boolean; updated: string | null; complete: string | null;
   products: { id: string; sku: string; title: string; offer: string; hidden: boolean; price: number | null;
-    photo: string | null; variant: CatalogProduct["variant"] | null }[];
+    photo: string | null; commentLabel: string | null; variant: CatalogProduct["variant"] | null }[];
   runs: { finished: string; full_sync: boolean; error: string | null; count: number | null }[];
 };
 
@@ -31,6 +31,38 @@ const plural = new Intl.PluralRules("ru");
 function variantCount(count: number) {
   const form = plural.select(count);
   return count + (form === "one" ? " вариант" : form === "few" ? " варианта" : " вариантов");
+}
+
+function CommentEditor({label, busy, save}: {
+  label: string | null; busy: boolean; save: (label: string | null) => Promise<boolean>;
+}) {
+  const [enabled, setEnabled] = useState(!!label);
+  const [text, setText] = useState(label ?? "");
+  const [failed, setFailed] = useState(false);
+  const next = enabled ? text.trim() : null;
+  return <details className="comment-editor" onToggle={e => {
+    if (e.currentTarget.open) {
+      setEnabled(!!label);
+      setText(label ?? "");
+      setFailed(false);
+    }
+  }}>
+    <summary>{label || "Комментарий"}</summary>
+    <form onSubmit={async e => {
+      e.preventDefault();
+      if (busy || next === "" || next === label) return;
+      const panel = e.currentTarget.closest("details");
+      if (await save(next)) panel?.removeAttribute("open");
+      else setFailed(true);
+    }}>
+      <label><input type="checkbox" checked={enabled} disabled={busy}
+        onChange={e => setEnabled(e.target.checked)} />Обязательный комментарий</label>
+      {enabled && <input className="admin-search" aria-label="Подпись поля" placeholder="Например, для какого тома?"
+        required maxLength={120} value={text} disabled={busy} onChange={e => setText(e.target.value)} />}
+      <button className="admin-primary" disabled={busy || next === "" || next === label}>Сохранить</button>
+      {failed && <small role="alert">Не удалось сохранить</small>}
+    </form>
+  </details>;
 }
 
 function PriceEditor({product, busy, save}: {
@@ -176,7 +208,7 @@ export default function AdminOzon({onUnauthorized}: {onUnauthorized: () => void}
     return () => { controller.abort(); clearInterval(timer); };
   }, [load, busy, dragging, state?.running]);
 
-  async function change(path: string, patch?: {hidden: boolean} | {price: number}) {
+  async function change(path: string, patch?: {hidden: boolean} | {price: number} | {commentLabel: string | null}) {
     setActionError("");
     setBusy(true);
     try {
@@ -190,7 +222,7 @@ export default function AdminOzon({onUnauthorized}: {onUnauthorized: () => void}
         products: current.products.map(p => p.id === path ? {...p, ...patch} : p)});
       return true;
     } catch {
-      if (!patch || !("price" in patch)) setActionError("Не удалось выполнить действие. Попробуйте ещё раз.");
+      if (!patch || "hidden" in patch) setActionError("Не удалось выполнить действие. Попробуйте ещё раз.");
       return false;
     } finally { setBusy(false); }
   }
@@ -241,6 +273,7 @@ export default function AdminOzon({onUnauthorized}: {onUnauthorized: () => void}
       <Thumbnail photo={p.photo} />
       <div className="ozon-name" title={p.title}>{p.variant?.label ?? p.title}
         <small>{p.offer} · SKU {p.sku}</small>
+        <CommentEditor label={p.commentLabel} busy={busy} save={commentLabel => change(p.id, {commentLabel})} />
         {(p.hidden || !p.price) && <small className="ozon-note">{p.hidden ? "Скрыт" : "Нужна цена для публикации"}</small>}
       </div>
       <PriceEditor product={p} busy={busy} save={price => change(p.id, {price})} />

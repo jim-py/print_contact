@@ -16,15 +16,18 @@ export function contacts(input: Record<string, unknown>) {
   const digits = raw.replace(/[ ()-]/g, "");
   const phone = digits.replace(/^(?:\+7|7|8)(\d{10})$/, "+7$1");
   const email = field(input.email ?? "", 254);
-  const telegram = field(input.telegram ?? "", 33).replace(/^@/, "");
+  const network = input.network ?? "telegram";
+  const nick = field(input.nickname ?? input.telegram ?? "", 65);
+  const nickname = nick.replace(/^@/, "");
   const comment = field(input.comment ?? "", 1000);
-  if (!name || !/^\+7[3489]\d{9}$/.test(phone) ||
+  if (name.split(/\s+/).filter(part => /\p{L}/u.test(part)).length < 2 || !/^\+7[3489]\d{9}$/.test(phone) ||
       (email && !/^[^\s@?#]+@[^\s@?#]+\.[^\s@?#]+$/.test(email)) ||
-      (String(input.telegram ?? "").trim() && !/^[A-Za-z][A-Za-z0-9_]{4,31}$/.test(telegram))) invalid();
-  return {name, phone, email, telegram, comment};
+      (network !== "telegram" && network !== "max" && network !== "vk") ||
+      (nick && !/^[\p{L}\p{N}_.-]{1,64}$/u.test(nickname))) invalid();
+  return {name, phone, email, comment, ...(nickname ? {network, nickname} : {})};
 }
 
-type Product = {sku: number | string; title: string; price: number; offer?: string};
+type Product = {sku: number | string; title: string; price: number; offer?: string; commentLabel?: string};
 async function catalog(skus: string[]) {
   const {rows} = await pool.query(
     "SELECT EXISTS(SELECT 1 FROM ozon_runs WHERE error IS NULL AND finished IS NOT NULL) AS published");
@@ -32,10 +35,11 @@ async function catalog(skus: string[]) {
     const file = new URL("../../client/src/products.json", import.meta.url);
     return JSON.parse(await readFile(file, "utf8")) as Product[];
   }
-  const result = await pool.query(`SELECT data,variant FROM ozon_products WHERE active AND NOT hidden
+  const result = await pool.query(`SELECT data,variant,comment_label FROM ozon_products WHERE active AND NOT hidden
     AND (data->>'price')::numeric > 0 AND data->>'sku'=ANY($1)`, [skus]);
-  return result.rows.map(({data, variant}) => variant
-    ? {...data, title: variant.title + " · " + variant.label} as Product : data as Product);
+  return result.rows.map(({data, variant, comment_label}): Product => ({
+    ...data, commentLabel: comment_label, title: variant ? variant.title + " · " + variant.label : data.title
+  }));
 }
 
 export function kopecks(price: number) {
@@ -60,7 +64,13 @@ async function prepareOrder(input: Request["body"]) {
     if (!product) throw new CheckoutError(409, "stock");
     const price = kopecks(product.price);
     subtotal += price * quantity;
-    return {sku, quantity, title: product.title, offer: product.offer ?? "", price};
+    const commentLabel = product.commentLabel;
+    const item = input.items[index];
+    const comment = field(item.comment ?? "", 300);
+    if ((commentLabel ?? "") !== (item.commentLabel ?? "") || (commentLabel && !comment))
+      throw new CheckoutError(409, "item_comment");
+    return {sku, quantity, title: product.title, offer: product.offer ?? "", price,
+      ...(commentLabel && {commentLabel, comment})};
   });
   const delivery = await resolveDelivery(input.delivery ?? {}, subtotal);
   if (input.expectedDelivery !== undefined && input.expectedDelivery !== delivery.cost)

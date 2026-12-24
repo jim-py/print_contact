@@ -71,7 +71,7 @@ type ProductActions = { onOpen: (href: string) => void };
 export type Product = {
   variant?: {id: string; title: string; label: string; position: number};
   sku: string; title: string; price: number; oldPrice?: number; photos: string[];
-  description?: string; offer?: string;
+  description?: string; offer?: string; commentLabel?: string;
 };
 const local: Product[] = products.map(p => ({
   ...p, sku: String(p.sku),

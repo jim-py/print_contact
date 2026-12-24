@@ -133,6 +133,7 @@ export async function initializeDatabase(legacyVisits: string) {
       );
       ALTER TABLE ozon_products ADD COLUMN IF NOT EXISTS variant jsonb;
       ALTER TABLE ozon_products ADD COLUMN IF NOT EXISTS display_order integer;
+      ALTER TABLE ozon_products ADD COLUMN IF NOT EXISTS comment_label text;
       CREATE TABLE IF NOT EXISTS ozon_images (
         hash text PRIMARY KEY, mime text NOT NULL, content bytea NOT NULL,
         used_at timestamptz NOT NULL DEFAULT now()

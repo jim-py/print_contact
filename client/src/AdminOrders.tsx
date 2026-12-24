@@ -1,14 +1,15 @@
 import { useEffect, useState } from "react";
 import { money } from "./Cart";
 import { services } from "./DeliveryPicker";
+import { socialText, type Network } from "./social";
 
 type Order = {
   test: boolean;
   number: string; created_at: string; total: string; status: "paid" | "canceled" | "awaiting_payment";
   details: {
     discount?: {code: string; saving: number};
-    items: {sku: string; title: string; quantity: number; price: number}[];
-    contact: {name: string; phone: string; email: string; telegram: string; comment: string};
+    items: {sku: string; title: string; quantity: number; price: number; commentLabel?: string; comment?: string}[];
+    contact: {name: string; phone: string; email: string; network?: Network; nickname?: string; telegram?: string; comment: string};
     delivery: {service: keyof typeof services; city: string; address: string; id: string; cost: number};
   };
 };
@@ -58,6 +59,10 @@ export default function AdminOrders({onUnauthorized}: {onUnauthorized: () => voi
     {error ? <p role="alert">Не удалось загрузить заказы</p> : !orders ? <p>Загрузка…</p> :
       !orders.length ? <p>Заказов пока нет</p> : orders.map(order => {
         const {contact, delivery, items, discount} = order.details;
+        const mail = new URLSearchParams({
+          subject: "Литера · Заказ № " + order.number,
+          body: "Здравствуйте!\n\nЗаказ № " + order.number + " — " + status[order.status].toLowerCase() + "."
+        }).toString().replaceAll("+", "%20");
         return <details key={order.number} className="admin-order" onToggle={e => {
           if (!e.currentTarget.open && confirm === order.number && !deleting) setConfirm(undefined);
         }}>
@@ -70,15 +75,20 @@ export default function AdminOrders({onUnauthorized}: {onUnauthorized: () => voi
           </summary>
           <div className="order-info">
             {items.map(item => <div className="order-line" key={item.sku}>
-              <span>{item.title} <small>SKU {item.sku}</small></span><span>{item.quantity} × {money(item.price)}</span>
+              <span>{item.title} <small>SKU {item.sku}</small>
+                {item.comment && <span className="order-answer">{item.commentLabel} — <b>{item.comment}</b></span>}
+              </span><span>{item.quantity} × {money(item.price)}</span>
             </div>)}
             <div className="order-line">
               <span>{[services[delivery.service], delivery.city, delivery.address, delivery.id].filter(Boolean).join(" · ")}</span>
               <span>{money(delivery.cost)}</span>
             </div>
             {discount && <div className="order-line"><span>{discount.code}</span><span>−{money(discount.saving)}</span></div>}
-            <p>{[contact.name, contact.phone, contact.email, contact.telegram && "@" + contact.telegram].filter(Boolean).join(" · ")}</p>
-            {contact.comment && <p className="shop-copy">{contact.comment}</p>}
+            <p>{[contact.name, contact.phone, socialText(contact)].filter(Boolean).join(" · ")}
+              {contact.email && <> · <a title="Подготовить письмо со статусом заказа"
+                href={"mailto:" + encodeURIComponent(contact.email).replace("%40", "@") + "?" + mail}>{contact.email}</a></>}
+            </p>
+            {contact.comment && <p className="shop-copy">Комментарий к заказу — {contact.comment}</p>}
             {confirm !== order.number ?
               <button className="admin-quiet" disabled={deleting} onClick={() => {
                 setConfirm(order.number);

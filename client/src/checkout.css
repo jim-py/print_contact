@@ -31,7 +31,8 @@
 .order-state.canceled { color: var(--accent-strong); background: var(--accent-muted); }
 .order-info { font-size: 15px; line-height: 1.5; padding-bottom: 16px; }
 .order-line { display: flex; justify-content: space-between; gap: 10px; padding-block: 6px; }
-.order-line span:last-child { white-space: nowrap; }
+.order-line > span:last-child { white-space: nowrap; }
+.order-answer { display: block; margin-top: 4px; color: var(--accent-strong); }
 .order-info .admin-quiet { color: var(--accent-strong); margin-left: -10px; }
 .order-confirm { padding: 16px; border-radius: 12px; background: var(--page-bg); }
 .order-confirm p { margin: 0 0 12px; }
@@ -114,6 +115,30 @@
 .checkout-methods label:has(:checked) { color: var(--accent-strong); font-weight: 600; }
 .checkout .checkout-fields { max-width: none; grid-template-columns: minmax(0, 1fr); }
 .checkout-fields label, .checkout-fields input, .checkout-fields textarea { min-width: 0; }
+.item-question, .extra-contact {
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+  width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.extra-contact summary { color: var(--accent-strong); cursor: pointer; padding: 6px 0; }
+.social-contact {
+  display: grid;
+  grid-template-columns: minmax(100px, 32%) minmax(0, 1fr);
+  gap: 10px;
+  margin: 12px 0;
+}
+.social-contact select {
+  font: inherit;
+  min-width: 0;
+  border-radius: 8px;
+  border: 1px solid var(--control-border);
+  padding: 8px;
+  color: inherit;
+  background: var(--surface-solid);
+}
+.extra-contact label { margin-top: 14px; }
 .city-search input, .point-picker input[type=search] {
   width: 100%;
   min-height: 46px;

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { useCatalog } from "./Catalog";
+import { useCatalog, type Product } from "./Catalog";
+import { networks, socialText, type Network } from "./social";
 import { CartItems, money, pending, saveCart, useCart } from "./Cart";
 import DeliveryPicker, { deliveryCost, validAddress, services, type Delivery, type Options } from "./DeliveryPicker";
 import { ShopLinks } from "./Seller";
@@ -8,20 +9,23 @@ import "./checkout.css";
 
 const paths = ["/cart", "/checkout/delivery", "/checkout/promo", "/checkout/contacts", "/checkout/payment"];
 const steps = ["Корзина", "Доставка", "Акции", "Контакты", "Оплата"];
-const empty = {name: "", phone: "", email: "", telegram: "", comment: ""};
+const empty = {name: "", phone: "", email: "", network: "telegram" as Network, nickname: "", comment: ""};
 type Contact = typeof empty;
-type Draft = {delivery: Delivery; contact: Contact; code?: string};
+type Draft = {delivery: Delivery; contact: Contact; code?: string; answers?: Record<string, {label: string; text: string}>};
 const fields = [
-  ["name", "Имя", "text", "given-name", 100],
-  ["phone", "Телефон", "tel", "tel", 32],
-  ["email", "Почта", "email", "email", 254],
-  ["telegram", "Telegram", "text", "off", 33],
-  ["comment", "Комментарий", "text", "off", 1000]
+  ["name", "ФИО получателя", "text", "name", 100],
+  ["phone", "Телефон получателя", "tel", "tel", 32],
+  ["email", "Электронная почта", "email", "email", 254]
 ] as const;
 
 function loadDraft(): Draft {
   try {
     const saved = JSON.parse(sessionStorage.getItem("litera.draft") ?? "null");
+    if (saved?.contact) {
+      saved.contact.nickname ??= saved.contact.telegram ?? "";
+      delete saved.contact.telegram;
+      if (!Object.hasOwn(networks, saved.contact.network)) saved.contact.network = "telegram";
+    }
     if (saved && Object.keys(empty).every(k => typeof saved.contact[k] === "string")
       && typeof saved.delivery.address === "string" && (!saved.code || typeof saved.code === "string")
       && (saved.delivery.service === "" || Object.keys(services).includes(saved.delivery.service))) {
@@ -36,14 +40,15 @@ function loadDraft(): Draft {
 }
 
 function validate(c: Contact) {
-  const errors: Partial<Record<keyof Contact, string>> = {};
-  if (!c.name.trim()) errors.name = "Введите имя";
+  const errors: Record<string, string> = {};
+  if (c.name.trim().split(/\s+/).filter(part => /\p{L}/u.test(part)).length < 2)
+    errors.name = "Укажите фамилию и имя";
   if (!/^(?:\+7|7|8)[3489]\d{9}$/.test(c.phone.trim().replace(/[ ()-]/g, "")))
     errors.phone = "Введите номер в формате +7 900 000-00-00";
   if (c.email.trim() && !/^[^\s@?#]+@[^\s@?#]+\.[^\s@?#]+$/.test(c.email.trim()))
     errors.email = "Проверьте адрес почты";
-  if (c.telegram.trim() && !/^@?[a-z][a-z0-9_]{4,31}$/i.test(c.telegram.trim()))
-    errors.telegram = "Проверьте имя пользователя";
+  if (c.nickname.trim() && !/^@?[\p{L}\p{N}_.-]{1,64}$/u.test(c.nickname.trim()))
+    errors.nickname = "Проверьте ник";
   return errors;
 }
 
@@ -103,6 +108,14 @@ function OrderForm() {
   const loading = step > 0 && options === undefined;
   const failed = options === null;
   const errors = validate(contact);
+  const questions = cart.items.filter(({product}) => product.commentLabel);
+  function answer(product: Product) {
+    const saved = draft.answers?.[product.sku];
+    return saved && saved.label === product.commentLabel && typeof saved.text === "string" ? saved.text : "";
+  }
+  for (const {product} of questions) {
+    if (!answer(product).trim()) errors["item-" + product.sku] = "Заполните поле";
+  }
   const cost = options && service ? deliveryCost(options.rates, service, cart.total) : 0;
   const gross = cart.total + (step && service ? cost : 0);
   const [text, setText] = useState(draft.code ?? "");
@@ -158,7 +171,9 @@ function OrderForm() {
     if (step === 2 && (result?.error || text.trim() !== code)) return applyCode();
     if (step === 3 && Object.keys(errors).length) {
       submit(true);
-      e.currentTarget.querySelector<HTMLElement>('[name="' + Object.keys(errors)[0] + '"]')?.focus();
+      const field = e.currentTarget.querySelector<HTMLElement>('[name="' + Object.keys(errors)[0] + '"]');
+      field?.closest("details")?.setAttribute("open", "");
+      field?.focus();
       return;
     }
     if (step === 1 && (!valid || failed || loading)) return;
@@ -168,8 +183,11 @@ function OrderForm() {
     setBusy(true);
     setMessage("");
     try {
-      await startPayment({...draft, expectedDelivery: cost, expectedDiscount: result?.saving, expectedTotal: total, items: cart.items.map(({product, subtotal}) =>
-        ({sku: product.sku, quantity: cart.quantity(product), expectedPrice: subtotal / cart.quantity(product)}))});
+      await startPayment({contact, delivery, code, expectedDelivery: cost, expectedDiscount: result?.saving, expectedTotal: total,
+        items: cart.items.map(({product, subtotal}) => ({
+          sku: product.sku, quantity: cart.quantity(product), expectedPrice: subtotal / cart.quantity(product),
+          ...(product.commentLabel && {commentLabel: product.commentLabel, comment: answer(product).trim()})
+        }))});
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Не удалось создать платёж");
       sending.current = false;
@@ -222,22 +240,52 @@ function OrderForm() {
               onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
                 update({...draft, contact: {...contact, [name]: e.target.value}})};
             return <label key={name}>{label}
-              {name === "comment" ? <textarea {...props} rows={3} /> :
-                <input {...props} type={type} placeholder={name === "phone" ? "+7" : undefined} />}
+              <input {...props} type={type} placeholder={name === "phone" ? "+7" : name === "email" ? "Необязательно" : undefined} />
+              {name === "email" && <small>Пришлём статус заказа</small>}
               {submitted && errors[name] && <small role="alert">{errors[name]}</small>}
             </label>;
           })}
+          {questions.map(({product}) => {
+            const name = "item-" + product.sku;
+            const label = product.commentLabel!;
+            return <label className="item-question" key={product.sku}>
+              <small>{product.title}</small>{label}
+              <input name={name} required maxLength={300} value={answer(product)} autoComplete="off"
+                aria-invalid={submitted && !!errors[name]} onChange={e => update({...draft,
+                  answers: {...draft.answers, [product.sku]: {label, text: e.target.value}}})} />
+              {submitted && errors[name] && <small role="alert">{errors[name]}</small>}
+            </label>;
+          })}
+          <details className="extra-contact">
+            <summary>Дополнительно</summary>
+            <div className="social-contact">
+              <select aria-label="Соцсеть" value={contact.network} onChange={e =>
+                update({...draft, contact: {...contact, network: e.target.value as Network}})}>
+                {Object.entries(networks).map(([id, title]) => <option key={id} value={id}>{title}</option>)}
+              </select>
+              <input name="nickname" aria-label="Ник" placeholder="@ник" maxLength={65} autoComplete="off"
+                value={contact.nickname} aria-invalid={submitted && !!errors.nickname}
+                onChange={e => update({...draft, contact: {...contact, nickname: e.target.value}})} />
+            </div>
+            {submitted && errors.nickname && <small role="alert">{errors.nickname}</small>}
+            <label>Комментарий к заказу
+              <textarea name="comment" rows={3} maxLength={1000} value={contact.comment}
+                onChange={e => update({...draft, contact: {...contact, comment: e.target.value}})} />
+            </label>
+          </details>
         </div>}
         {step === 4 && <div className="checkout-review">
           <h2><a href="/cart">Товары</a></h2>
           {cart.items.map(({product, subtotal}) => <p className="checkout-row" key={product.sku}>
-            <span>{product.title} × {cart.quantity(product)}</span><strong>{money(subtotal)}</strong></p>)}
+            <span>{product.title} × {cart.quantity(product)}
+              {product.commentLabel && <small>{product.commentLabel} — {answer(product)}</small>}
+            </span><strong>{money(subtotal)}</strong></p>)}
           <h2><a href={paths[1]}>{service && services[service]}</a></h2>
           <p>{address}</p>
           <h2><a href={paths[3]}>Контакты</a></h2>
           <p>{contact.name} · {contact.phone}</p>
-          <p>{[contact.email, contact.telegram].filter(Boolean).join(" · ")}</p>
-          <p className="shop-copy">{contact.comment}</p>
+          {(contact.email || contact.nickname) && <p>{[contact.email, socialText(contact)].filter(Boolean).join(" · ")}</p>}
+          {contact.comment && <p className="shop-copy">Комментарий к заказу — {contact.comment}</p>}
         </div>}
       </div>
       <aside className="checkout-total">
