@@ -79,9 +79,18 @@ test("Russian city lookup, map details and server-side point verification", asyn
   ]);
   assert.equal(codes.size, 1);
   const delivery = {service:"yandex", city, id:"ya", address:"Test", cost:0};
-  assert.deepEqual(await resolveDelivery(delivery), {...delivery, cost:50000});
-  await assert.rejects(resolveDelivery({...delivery, address:"Forged"}));
-  await assert.rejects(resolveDelivery({...delivery, service:"cdek"}));
+  t.mock.method(pool, "query", async sql => {
+    assert.match(sql, /FROM shop_delivery/);
+    return {rows:[{yandex:37550, cdek:45000, ozon:0, freeFrom:200000}]};
+  });
+  assert.deepEqual(await resolveDelivery(delivery, 199999), {...delivery, cost:37550});
+  assert.equal((await resolveDelivery(delivery, 200000)).cost, 0);
+  const manual = {service:"cdek", address:"Город, дом 1", cost:0};
+  assert.equal((await resolveDelivery(manual, 199999)).cost, 45000);
+  assert.equal((await resolveDelivery(manual, 200001)).cost, 0);
+  assert.equal((await resolveDelivery({...manual, service:"ozon"}, 1000)).cost, 0);
+  await assert.rejects(resolveDelivery({...delivery, address:"Forged"}, 200000));
+  await assert.rejects(resolveDelivery({...delivery, service:"cdek"}, 200000));
   await assert.rejects(points("cdek", "Советск"));
   await points("cdek", "Советск, Тульская область");
   await points("yandex", "Советск, Кировская область");

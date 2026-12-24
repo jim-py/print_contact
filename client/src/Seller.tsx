@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { deliveryFee, sellerDefaults, siteConfig } from "./config";
+import { sellerDefaults, siteConfig } from "./config";
+import { money } from "./Cart";
+import { carriers, services, type Rates } from "./DeliveryPicker";
 
 type Profile = {
   name: string; inn: string; address: string; email: string;
@@ -22,7 +24,88 @@ function useProfile() {
   return { profile, failed, setProfile };
 }
 
+function useDeliveryRates() {
+  const [rates, setRates] = useState<Rates | null>();
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/delivery-cost", {signal: controller.signal}).then(async res => {
+      if (!res.ok) throw new Error();
+      const data = await res.json();
+      if (!controller.signal.aborted) setRates(data);
+    }).catch(() => { if (!controller.signal.aborted) setRates(null); });
+    return () => controller.abort();
+  }, []);
+  return {rates, setRates};
+}
+
+function priceText(value: number | null) {
+  return value === null ? "" : String(value / 100).replace(".", ",");
+}
+
+function ratesText(rates: Rates | null | undefined) {
+  if (!rates) return "Стоимость доставки указана при оформлении.";
+  if (carriers.every(key => rates[key] === 0)) return "Доставка бесплатная.";
+  const prices = carriers.map(key => services[key] + " — " + (rates[key] ? money(rates[key]) : "бесплатно"));
+  return prices.join(", ") + "." + (rates.freeFrom === null ? "" :
+    " Бесплатная доставка при заказе товаров от " + money(rates.freeFrom) + " до применения промокода.");
+}
+
+function DeliveryPrice({onUnauthorized}: {onUnauthorized: () => void}) {
+  const {rates, setRates} = useDeliveryRates();
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  async function save(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (busy) return;
+    const form = new FormData(e.currentTarget);
+    const next: Rates = {yandex: 0, cdek: 0, ozon: 0, freeFrom: null};
+    for (const key of [...carriers, "freeFrom"] as const) {
+      const text = String(form.get(key)).trim();
+      if (key === "freeFrom" && !text) continue;
+      const value = Math.round(Number(text.replace(",", ".")) * 100);
+      if (!/^\d{1,8}([.,]\d{1,2})?$/.test(text) || value > 2147483647)
+        return setMessage("Укажите сумму от 0 до 21 474 836,47 ₽.");
+      if (key === "freeFrom" && !value) return setMessage("Укажите порог больше нуля или оставьте поле пустым.");
+      next[key] = value;
+    }
+    setBusy(true);
+    setMessage("");
+    try {
+      const response = await fetch("/api/admin/delivery-cost", {
+        method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify(next)
+      });
+      if (response.status === 401) return onUnauthorized();
+      if (!response.ok) throw new Error();
+      setRates(next);
+      setMessage("Сохранено");
+    } catch { setMessage("Не удалось сохранить стоимость доставки."); }
+    finally { setBusy(false); }
+  }
+  if (rates === null) return <p role="alert">Не удалось загрузить стоимость доставки.</p>;
+  if (rates === undefined) return <p>Загрузка…</p>;
+  return <form className="delivery-price" onSubmit={save} onChange={() => setMessage("")}>
+    <h2>Доставка</h2>
+    {carriers.map(key => <label key={key}>{services[key]}, ₽
+      <input className="admin-search" name={key} required inputMode="decimal" disabled={busy}
+        defaultValue={priceText(rates[key])} />
+    </label>)}
+    <label>Бесплатно от, ₽
+      <input className="admin-search" name="freeFrom" inputMode="decimal" disabled={busy}
+        placeholder="Без порога" defaultValue={priceText(rates.freeFrom)} />
+    </label>
+    <button className="admin-primary" disabled={busy}>{busy ? "Сохранение…" : "Сохранить"}</button>
+    {message && <small role="status">{message}</small>}
+  </form>;
+}
+
 export function AdminSeller({ onUnauthorized }: { onUnauthorized: () => void }) {
+  return <>
+    <DeliveryPrice onUnauthorized={onUnauthorized} />
+    <SellerDetails onUnauthorized={onUnauthorized} />
+  </>;
+}
+
+function SellerDetails({ onUnauthorized }: { onUnauthorized: () => void }) {
   const { profile, failed, setProfile } = useProfile();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -57,7 +140,7 @@ export function AdminSeller({ onUnauthorized }: { onUnauthorized: () => void }) 
       <label>Почтовый адрес и самовывоз<input name="address" required maxLength={400} defaultValue={profile?.address} /></label>
       <label>Электронная почта<input type="email" name="email" required maxLength={254} defaultValue={profile?.email} /></label>
       <label>Заказ, передача файлов и срок изготовления<textarea name="ordering" rows={5} required maxLength={700} defaultValue={profile?.ordering} /></label>
-      <label>Доставка · {deliveryFee} ₽ за заказ<textarea name="delivery" rows={5} required maxLength={1200} defaultValue={profile?.delivery} /></label>
+      <label>Условия доставки<textarea name="delivery" rows={5} required maxLength={1200} defaultValue={profile?.delivery} /></label>
       <button disabled={busy}>{busy ? "Сохранение…" : "Опубликовать"}</button>
       {message && <p role="status">{message}</p>}
       {profile && <a href="/requisites" target="_blank" rel="noreferrer">Проверить реквизиты ↗</a>}
@@ -95,7 +178,7 @@ function Contacts({profile}: {profile: Profile}) {
   </dl>;
 }
 
-function Agreement() {
+function Agreement({rates}: {rates: Rates | null | undefined}) {
   return <>
     <h2>Условия заказа</h2>
     <p>На сайте «Литера» можно выбрать печатную продукцию и услуги типографии.
@@ -104,7 +187,7 @@ function Agreement() {
       свяжитесь с ним и согласуйте состав заказа, количество, макет, срок изготовления и <a href="/delivery">способ получения</a>.</p>
     <h2>Стоимость и расчёты</h2>
     <p>Цены указаны в рублях. Корзина показывает стоимость выбранных товаров без доставки.
-      Доставка стоит {deliveryFee} ₽ за заказ. Работы с пометкой «от» рассчитываются отдельно до начала работ.
+      {ratesText(rates)} Работы с пометкой «от» рассчитываются отдельно до начала работ.
       При переходе на Ozon оформление и оплата проходят на площадке по её условиям.</p>
     <h2>Материалы для печати</h2>
     <p>Фотографии принимаются через облачное хранилище. Передавайте только материалы, которые вы вправе использовать для печати.
@@ -125,6 +208,7 @@ function Agreement() {
 }
 
 export function ShopPage({page}: {page: Page}) {
+  const {rates} = useDeliveryRates();
   const {profile: saved} = useProfile();
   const profile = saved ?? sellerDefaults;
   useEffect(() => { document.title = pages[page] + " — Литера"; }, [page]);
@@ -137,7 +221,8 @@ export function ShopPage({page}: {page: Page}) {
         <h2>Заказ в типографии</h2>
         <p className="shop-copy">{profile.ordering}</p>
         <p><a href={siteConfig.telegram.href}>Написать в Telegram</a> · <a href={siteConfig.phone.href}>{siteConfig.phone.display}</a></p>
-        <h2>Доставка · {deliveryFee} ₽</h2>
+        <h2>Доставка</h2>
+        <p>{ratesText(rates)}</p>
         <p className="shop-copy">{profile.delivery}</p>
         <h2>Самовывоз</h2>
         <p>{profile.address}. Перед приездом согласуйте время получения.</p>
@@ -145,7 +230,7 @@ export function ShopPage({page}: {page: Page}) {
         <p>При покупке через <a href={siteConfig.ozon.href}>наш магазин на Ozon</a> выберите способ получения при оформлении.
           Площадка покажет доступные варианты, стоимость и дату доставки для вашего адреса.</p>
       </>}
-      {page === "/agreement" && <Agreement />}
+      {page === "/agreement" && <Agreement rates={rates} />}
       <ShopLinks current={page} />
     </article>
   </main>;

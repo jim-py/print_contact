@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useCatalog } from "./Catalog";
 import { CartItems, money, pending, saveCart, useCart } from "./Cart";
-import DeliveryPicker, { validAddress, services, type Delivery, type Options } from "./DeliveryPicker";
-import { deliveryFee } from "./config";
+import DeliveryPicker, { deliveryCost, validAddress, services, type Delivery, type Options } from "./DeliveryPicker";
 import { ShopLinks } from "./Seller";
 import { PaymentResult, startPayment } from "./Payment";
 import "./checkout.css";
@@ -104,7 +103,7 @@ function OrderForm() {
   const loading = step > 0 && options === undefined;
   const failed = options === null;
   const errors = validate(contact);
-  const cost = pickup ? 0 : deliveryFee * 100;
+  const cost = options && service ? deliveryCost(options.rates, service, cart.total) : 0;
   const gross = cart.total + (step && service ? cost : 0);
   const [text, setText] = useState(draft.code ?? "");
   const [attempt, retry] = useState(0);
@@ -114,10 +113,12 @@ function OrderForm() {
   const verifying = !!code && !result;
   const total = gross - (result?.saving ?? 0);
   useEffect(() => {
-    if (!code || cart.loading || !gross) return;
+    if (!code || cart.loading || !gross || loading || failed) return;
     const controller = new AbortController();
+    const key = pending()?.key;
     fetch("/api/checkout/discount", {
-      method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({code, gross}),
+      method: "POST", headers: {"Content-Type": "application/json", ...(key && {"X-Checkout-Key": key})},
+      body: JSON.stringify({code, gross}),
       signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)])
     }).then(async response => {
       const data = await response.json();
@@ -129,7 +130,7 @@ function OrderForm() {
       if (!controller.signal.aborted) setQuote({code, gross, saving: 0, error: "Не удалось проверить промокод"});
     });
     return () => controller.abort();
-  }, [code, gross, cart.loading, attempt]);
+  }, [code, gross, cart.loading, loading, failed, attempt]);
   const changed = !cart.loading && Object.entries(cart.counts).some(([sku, n]) =>
     !cart.items.some(i => i.product.sku === sku && cart.quantity(i.product) === n));
   const allowed = !cart.items.length || changed ? 0 : !valid || failed ? 1 :
@@ -160,14 +161,14 @@ function OrderForm() {
       e.currentTarget.querySelector<HTMLElement>('[name="' + Object.keys(errors)[0] + '"]')?.focus();
       return;
     }
-    if (step === 1 && !valid) return;
+    if (step === 1 && (!valid || failed || loading)) return;
     if (step < 4) return location.assign(paths[step + 1]);
     if (allowed !== 4 || loading) return;
     sending.current = true;
     setBusy(true);
     setMessage("");
     try {
-      await startPayment({...draft, expectedDiscount: result?.saving, expectedTotal: total, items: cart.items.map(({product, subtotal}) =>
+      await startPayment({...draft, expectedDelivery: cost, expectedDiscount: result?.saving, expectedTotal: total, items: cart.items.map(({product, subtotal}) =>
         ({sku: product.sku, quantity: cart.quantity(product), expectedPrice: subtotal / cart.quantity(product)}))});
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Не удалось создать платёж");
@@ -197,7 +198,7 @@ function OrderForm() {
       <div>
         {step === 0 && <CartItems cart={cart} />}
         {step === 1 && <>
-          {options && <DeliveryPicker options={options} delivery={delivery} select={select} />}
+          {options && <DeliveryPicker options={options} delivery={delivery} select={select} subtotal={cart.total} />}
           {loading && <p role="status">Загрузка…</p>}
           {failed && <p role="alert">Ошибка загрузки. <button className="checkout-link" type="button"
             onClick={() => reload(refresh + 1)}>Повторить</button></p>}
@@ -242,11 +243,11 @@ function OrderForm() {
       <aside className="checkout-total">
         <div className="checkout-row"><span>Товары</span><span>{money(cart.total)}</span></div>
         {step > 0 && service && <div className="checkout-row"><span>{pickup ? "Самовывоз" : "Доставка"}</span>
-          <span>{pickup ? "Бесплатно" : money(cost)}</span></div>}
+          <span>{!options ? "—" : cost === 0 ? "Бесплатно" : money(cost)}</span></div>}
         {!!result?.saving && <div className="checkout-row"><a href={paths[2]}>{code}</a>
           <span>−{money(result.saving)}</span></div>}
-        <strong className="checkout-row" aria-live="polite"><span>Итого</span><span>{verifying ? "…" : money(total)}</span></strong>
-        <button className="cart-add" type="submit" disabled={busy || verifying || changed || (step === 1 && (!valid || loading))}>
+        <strong className="checkout-row" aria-live="polite"><span>Итого</span><span>{verifying || loading || failed ? "…" : money(total)}</span></strong>
+        <button className="cart-add" type="submit" disabled={busy || verifying || changed || (step === 1 && (!valid || loading || failed))}>
           {busy || verifying ? "Подождите…" : ["К оформлению", "Далее",
             text.trim() !== code || result?.error ? "Применить промокод" : "Далее", "К оплате", "Оплатить " + money(total)][step]}
         </button>

@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { Express, Request, RequestHandler, Response } from "express";
 import type { PoolClient } from "pg";
 import { pool } from "./storage.js";
-import { CheckoutError, deliveryOptions, field, points, resolveDelivery, suggestAddress } from "./delivery.js";
+import { CheckoutError, deliveryRates, deliveryOptions, field, points, resolveDelivery, suggestAddress } from "./delivery.js";
 import { exchange, paymentBody, paymentMode, settings, validPaymentId, type Attempt } from "./yookassa.js";
 import { discountFor, installDiscounts } from "./discounts.js";
 
@@ -46,7 +46,7 @@ export function kopecks(price: number) {
   return amount;
 }
 
-async function quote(input: Request["body"]) {
+async function prepareOrder(input: Request["body"]) {
   const contact = contacts(input.contact ?? {});
   if (!Array.isArray(input.items) || !input.items.length || input.items.length > 100) invalid();
   const skus = input.items.map((item: {sku?: unknown}) => field(item?.sku, 19)) as string[];
@@ -62,15 +62,24 @@ async function quote(input: Request["body"]) {
     subtotal += price * quantity;
     return {sku, quantity, title: product.title, offer: product.offer ?? "", price};
   });
-  const delivery = await resolveDelivery(input.delivery ?? {});
+  const delivery = await resolveDelivery(input.delivery ?? {}, subtotal);
+  if (input.expectedDelivery !== undefined && input.expectedDelivery !== delivery.cost)
+    throw new CheckoutError(409, "delivery_price");
+  return {contact, delivery, items, subtotal};
+}
+
+async function quote(input: Request["body"], ownerHash: string, db: PoolClient,
+  prepared: Awaited<ReturnType<typeof prepareOrder>>) {
+  const {contact, delivery, items, subtotal} = prepared;
   const gross = subtotal + delivery.cost;
-  const discount = input.code ? await discountFor(input.code, gross) : null;
+  const applied = input.code ? await discountFor(input.code, gross, ownerHash, db) : null;
+  const discount = applied?.discount;
   const total = gross - (discount?.saving ?? 0);
   if (discount && input.expectedDiscount !== discount.saving) throw new CheckoutError(409, "discount");
   if (!Number.isSafeInteger(total)) invalid();
   if (total !== input.expectedTotal || items.some((item, i) => item.price !== input.items[i].expectedPrice))
     throw new CheckoutError(409, "price");
-  return {details: {contact, delivery, items, ...(discount && {discount})}, subtotal, total};
+  return {details: {contact, delivery, items, ...(discount && {discount})}, subtotal, total, claimKey: applied?.claimKey};
 }
 
 type Order = {
@@ -106,8 +115,9 @@ async function latest(db: PoolClient, order: string) {
 async function reserve(req: Request) {
   const hash = owner(req);
   const config = settings(paymentMode(req.ip));
-  const {details, subtotal, total} = await quote(req.body);
+  const prepared = await prepareOrder(req.body);
   return transaction(async db => {
+    const {details, subtotal, total, claimKey} = await quote(req.body, hash, db, prepared);
     await db.query("INSERT INTO shop_orders(id,owner_hash,details,subtotal,total) VALUES ($1,$2,$3,$4,$5) ON CONFLICT(owner_hash) DO NOTHING",
       [randomUUID(), hash, details, subtotal, total]);
     const order = (await db.query<Order>("SELECT * FROM shop_orders WHERE owner_hash=$1 FOR UPDATE", [hash])).rows[0];
@@ -118,7 +128,15 @@ async function reserve(req: Request) {
     const id = randomUUID();
     await db.query("INSERT INTO payment_attempts(id,order_id,shop_id,payload,test_mode) VALUES ($1,$2,$3,$4,$5)",
       [id, order.id, config.shop, paymentBody(order.id, id, total, config.origin), config.test]);
-    await db.query("UPDATE shop_orders SET status='awaiting_payment',updated_at=now() WHERE id=$1", [order.id]);
+    // The unique index arbitrates concurrent claims, including retries of canceled payments.
+    try {
+      await db.query("UPDATE shop_orders SET status='awaiting_payment',single_use_code=$2,updated_at=now() WHERE id=$1",
+        [order.id, claimKey ?? null]);
+    } catch (error) {
+      if (error instanceof Error && "constraint" in error && error.constraint === "one_order_per_discount")
+        throw new CheckoutError(409, "discount");
+      throw error;
+    }
     return order.id;
   });
 }
@@ -169,7 +187,19 @@ export function installCheckout(app: Express, prepare: () => Promise<void>, auth
       });
     };
   }
-  installDiscounts(app, auth, throttle(25), handle);
+  installDiscounts(app, auth, throttle(25), owner, handle);
+  app.get("/delivery-cost", handle(async (_req, res) => {
+    res.json(await deliveryRates());
+  }));
+  app.put("/admin/delivery-cost", auth, handle(async (req, res) => {
+    const {yandex, cdek, ozon, freeFrom} = req.body ?? {};
+    const amount = (n: unknown) => typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= 2147483647;
+    if (![yandex, cdek, ozon].every(amount) || (freeFrom !== null && (!amount(freeFrom) || freeFrom === 0))) invalid();
+    await pool.query(`INSERT INTO shop_delivery(cost,yandex,cdek,ozon,free_from) VALUES ($1,$1,$2,$3,$4)
+      ON CONFLICT(singleton) DO UPDATE SET yandex=excluded.yandex, cdek=excluded.cdek,
+        ozon=excluded.ozon, free_from=excluded.free_from`, [yandex, cdek, ozon, freeFrom]);
+    res.json({yandex, cdek, ozon, freeFrom});
+  }));
   app.post("/checkout/address", throttle(80), handle(async (req, res) => {
     res.json(await suggestAddress(req.body?.query));
   }));

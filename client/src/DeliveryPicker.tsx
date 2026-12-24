@@ -1,12 +1,17 @@
 import { useEffect, useState } from "react";
 import { money } from "./Cart";
-import { deliveryFee } from "./config";
 
 export const services = {yandex: "Яндекс Доставка", cdek: "СДЭК", ozon: "Ozon", pickup: "Самовывоз"};
 type Service = keyof typeof services;
+export const carriers = ["yandex", "cdek", "ozon"] as const;
+export type Rates = Record<typeof carriers[number], number> & {freeFrom: number | null};
 export type Point = {id: string; address: string; lat?: number; lon?: number; hours?: string; postcode?: string};
 export type Delivery = {service: Service | ""; city: string; id: string; address: string};
-export type Options = {address: string};
+export type Options = {address: string; rates: Rates};
+export function deliveryCost(rates: Rates, service: Service, subtotal: number) {
+  if (service === "pickup" || (rates.freeFrom !== null && subtotal >= rates.freeFrom)) return 0;
+  return rates[service];
+}
 type Suggestion = {address: string; complete: boolean};
 
 export function validAddress(address: string) {
@@ -73,19 +78,26 @@ function Address({value, change}: {value: string; change: (address: string) => v
   </div>;
 }
 
-export default function DeliveryPicker({options, delivery, select}: {
-  options: Options; delivery: Delivery; select: (delivery: Delivery) => void;
+export default function DeliveryPicker({options, delivery, select, subtotal}: {
+  options: Options; delivery: Delivery; select: (delivery: Delivery) => void; subtotal: number;
 }) {
   const pickup = delivery.service === "pickup";
+  const {rates} = options;
+  const threshold = rates.freeFrom;
   return <>
+    {threshold !== null && (delivery.service ? delivery.service !== "pickup" && rates[delivery.service] > 0 :
+      carriers.every(key => rates[key] > 0)) &&
+      <p className="shipping-note">{subtotal >= threshold ? "Доставка бесплатно" :
+        "До бесплатной доставки ещё " + money(threshold - subtotal)}</p>}
     <div className="checkout-methods">
       {(Object.keys(services) as Service[]).map(service => {
         const local = service === "pickup";
         if (local && !options.address) return null;
+        const cost = deliveryCost(rates, service, subtotal);
         return <label key={service}>
           <input type="radio" name="delivery" checked={delivery.service === service}
             onChange={() => select({service, city: "", id: "", address: local ? options.address : pickup ? "" : delivery.address})} />
-          {services[service]}<small>{local ? "Бесплатно" : money(deliveryFee * 100)}</small>
+          {services[service]}<small>{cost === 0 ? "Бесплатно" : money(cost)}</small>
         </label>;
       })}
     </div>

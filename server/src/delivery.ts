@@ -75,13 +75,24 @@ async function pickup() {
   return field(rows[0]?.address ?? JSON.parse(await readFile(source, "utf8")).address, 400);
 }
 
+type Rates = Record<Service, number> & {freeFrom: number | null};
+
+export async function deliveryRates(): Promise<Rates> {
+  // An existing single price stays in effect until individual rates are saved.
+  const {rows} = await pool.query<Rates>(`SELECT coalesce(yandex,cost) AS yandex,
+    coalesce(cdek,cost) AS cdek, coalesce(ozon,cost) AS ozon, free_from AS "freeFrom"
+    FROM shop_delivery WHERE singleton`);
+  return rows[0] ?? {yandex: 50000, cdek: 50000, ozon: 50000, freeFrom: null};
+}
+
 export async function deliveryOptions() {
   const address = await pickup();
+  const rates = await deliveryRates();
   const automatic = (["yandex", "cdek"] as const).filter(connected);
   try {
-    return {address, locations, automatic, regions: regions().filter(available).map(({service, city}) => ({service, city}))};
+    return {address, rates, locations, automatic, regions: regions().filter(available).map(({service, city}) => ({service, city}))};
   } catch {
-    return {address, locations, automatic: [], regions: [], error: true};
+    return {address, rates, locations, automatic: [], regions: [], error: true};
   }
 }
 
@@ -183,18 +194,22 @@ export async function suggestAddress(value: unknown) {
     .slice(0, 6).map(l => ({address: l.city, complete: false}));
 }
 
-export async function resolveDelivery(input: Record<string, unknown>) {
+export async function resolveDelivery(input: Record<string, unknown>, subtotal: number) {
   const {service, city, id} = input;
   if (service === "pickup" && !city && !id) {
     const address = await pickup();
     if (address && input.address === address) return {service, city: "", id: "", address, cost: 0};
-  } else if ((service === "ozon" || service === "cdek" || service === "yandex") && !city && !id) {
-    const address = field(input.address, 300);
-    if (address.length >= 5 && /[а-яёa-z]/i.test(address) && /\d/.test(address))
-      return {service, city: "", id: "", address, cost: 50000};
-  } else if (typeof service === "string" && typeof city === "string" && typeof id === "string") {
-    const point = (await points(service, city)).find(p => p.id === id);
-    if (point && input.address === point.address) return {service, city, id, address: point.address, cost: 50000};
+  } else if (service === "ozon" || service === "cdek" || service === "yandex") {
+    const rates = await deliveryRates();
+    const cost = rates.freeFrom !== null && subtotal >= rates.freeFrom ? 0 : rates[service];
+    if (!city && !id) {
+      const address = field(input.address, 300);
+      if (address.length >= 5 && /[а-яёa-z]/i.test(address) && /\d/.test(address))
+        return {service, city: "", id: "", address, cost};
+    } else if (typeof city === "string" && typeof id === "string") {
+      const point = (await points(service, city)).find(p => p.id === id);
+      if (point && input.address === point.address) return {service, city, id, address: point.address, cost};
+    }
   }
   throw new CheckoutError(409, "delivery");
 }

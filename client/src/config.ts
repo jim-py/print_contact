@@ -36,7 +36,6 @@ export const siteConfig = {
   }
 } as const;
 
-export const deliveryFee = 500;
 export const sellerDefaults = {
   name: "Архиповский Дмитрий Анатольевич",
   inn: "760606812223",

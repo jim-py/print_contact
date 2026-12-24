@@ -102,6 +102,24 @@ export async function initializeDatabase(legacyVisits: string) {
         starts date, ends date, created_at timestamptz NOT NULL DEFAULT now(),
         CHECK (ends >= starts)
       );
+      ALTER TABLE shop_discounts ADD COLUMN IF NOT EXISTS single_use boolean NOT NULL DEFAULT false;
+      ALTER TABLE shop_discounts ADD COLUMN IF NOT EXISTS claim_key text NOT NULL DEFAULT gen_random_uuid()::text;
+      CREATE UNIQUE INDEX IF NOT EXISTS discount_claim_key ON shop_discounts(claim_key);
+      CREATE TABLE IF NOT EXISTS shop_delivery (
+        singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+        cost integer NOT NULL CHECK (cost >= 0)
+      );
+      ALTER TABLE shop_delivery
+        ADD COLUMN IF NOT EXISTS yandex integer CHECK (yandex >= 0),
+        ADD COLUMN IF NOT EXISTS cdek integer CHECK (cdek >= 0),
+        ADD COLUMN IF NOT EXISTS ozon integer CHECK (ozon >= 0),
+        ADD COLUMN IF NOT EXISTS free_from integer CHECK (free_from > 0);
+      ALTER TABLE shop_orders ADD COLUMN IF NOT EXISTS single_use_code text;
+      -- A UUID (36 characters) cannot collide with a legacy code (32 at most).
+      UPDATE shop_orders o SET single_use_code=d.claim_key FROM shop_discounts d
+        WHERE o.single_use_code=d.code;
+      CREATE UNIQUE INDEX IF NOT EXISTS one_order_per_discount ON shop_orders(single_use_code)
+        WHERE single_use_code IS NOT NULL AND status <> 'canceled';
       CREATE UNIQUE INDEX IF NOT EXISTS one_active_attempt ON payment_attempts(order_id)
         WHERE status <> 'canceled';
       CREATE INDEX IF NOT EXISTS order_attempts ON payment_attempts(order_id, created_at DESC);
