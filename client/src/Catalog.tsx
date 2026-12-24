@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Quantity, type Cart } from "./Cart";
 import products from "./products.json";
 import { Examples, examples } from "./Examples";
@@ -69,6 +69,7 @@ export function PriceSection() {
 type ProductActions = { onOpen: (href: string) => void };
 
 export type Product = {
+  variant?: {id: string; title: string; label: string; position: number};
   sku: string; title: string; price: number; oldPrice?: number; photos: string[];
   description?: string; offer?: string;
 };
@@ -92,43 +93,81 @@ function descriptionText(html: string) {
   return (content.textContent ?? "").replace(/[ \t]*\n\s*/g, "\n").trim();
 }
 
-function ProductCard({ product, onOpen, cart }: ProductActions & { product: Product; cart: Cart }) {
-  const { sku, title, price, oldPrice, photos } = product;
-  const photoCount = photos.length;
-  const [photo, setPhoto] = useState(1);
-  const href = `https://www.ozon.ru/product/${sku}/`;
+function Gallery({product, open}: {product: Product; open?: () => void}) {
+  const [photo, setPhoto] = useState(0);
+  const count = product.photos.length;
+  const picture = <img src={product.photos[photo]} alt={product.title + ", фото " + (photo + 1)} loading="lazy" />;
+  return <div className="product-gallery">
+    {open ? <button className="gallery-open" onClick={open} aria-label={"Открыть — " + product.title}>{picture}</button> : picture}
+    {count > 1 && <>
+      <button type="button" aria-label="Предыдущее фото" onClick={() => setPhoto((photo + count - 1) % count)}>‹</button>
+      <span aria-live="polite">{photo + 1} / {count}</span>
+      <button type="button" aria-label="Следующее фото" onClick={() => setPhoto((photo + 1) % count)}>›</button>
+    </>}
+  </div>;
+}
 
-  return (
-    <article className="product-card" aria-label={title}>
-      <div className="product-gallery">
-        <img src={photos[photo - 1]} alt={`${title}, фото ${photo}`} loading="lazy" />
-        {photoCount > 1 && (
-          <>
-            <button type="button" aria-label="Предыдущее фото"
-              onClick={() => setPhoto(photo === 1 ? photoCount : photo - 1)}>‹</button>
-            <span aria-live="polite">{photo} / {photoCount}</span>
-            <button type="button" aria-label="Следующее фото"
-              onClick={() => setPhoto(photo % photoCount + 1)}>›</button>
-          </>
-        )}
+function ProductCard({ variants, onOpen, cart }: ProductActions & { variants: Product[]; cart: Cart }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [sku, choose] = useState("");
+  const product = variants.find(p => p.sku === sku) ?? variants[0];
+  const {title, price, oldPrice, photos} = product;
+  const href = `https://www.ozon.ru/product/${product.sku}/`;
+  const name = product.variant?.title ?? title;
+  const key = product.sku + photos.join();
+  const open = () => dialog.current?.showModal();
+  const amount = <div className="product-price">
+    <strong>{price.toLocaleString("ru-RU")} ₽</strong>
+    {oldPrice !== undefined && oldPrice > price && <s>{oldPrice.toLocaleString("ru-RU")} ₽</s>}
+  </div>;
+  const actions = <div className="product-actions">
+    <Quantity key={product.sku} product={product} cart={cart} />
+    <a href={href} target="_blank" rel="noreferrer" onClick={() => onOpen(href)}
+      aria-label={`Открыть на Ozon — ${title}`}>На Ozon <span aria-hidden="true">↗</span></a>
+  </div>;
+  return <article className="product-card" aria-label={name}>
+    <Gallery key={key} product={product} open={open} />
+    {amount}
+    <h3><button className="product-name" onClick={open}>{name}</button></h3>
+    {product.variant && <button className="variant-preview" onClick={open}>
+      <span>{variants.slice(0, 3).map(p => <img alt="" key={p.sku} src={p.photos[0]} loading="lazy" />)}</span>
+      <span>{product.variant.label} {variants.length > 1 && <b>+{variants.length - 1}</b>}</span>
+    </button>}
+    {actions}
+    <dialog ref={dialog} className="variant-dialog product-view" aria-label={name}
+      onClick={e => { if (e.target === e.currentTarget) dialog.current?.close(); }}>
+      <div className="product-detail">
+        <button className="product-close" aria-label="Закрыть" onClick={() => dialog.current?.close()}>✕</button>
+        <Gallery key={key} product={product} />
+        <div className="product-info">
+          <h3>{name}</h3>
+          {amount}
+          {product.variant && <div className="variant-options" role="group" aria-label="Варианты">
+            {variants.map(p => <button key={p.sku} aria-pressed={p.sku === product.sku} onClick={() => choose(p.sku)}>
+              <img src={p.photos[0]} alt="" loading="lazy" />{p.variant?.label}
+            </button>)}
+          </div>}
+          {actions}
+          {product.description && <p>{product.description}</p>}
+          {product.offer && <small>Артикул · {product.offer}</small>}
+        </div>
       </div>
-      <div className="product-price">
-        <strong>{price.toLocaleString("ru-RU")} ₽</strong>
-        {oldPrice !== undefined && oldPrice > price && <s>{oldPrice.toLocaleString("ru-RU")} ₽</s>}
-      </div>
-      <h3>{title}</h3>
-      {product.description && <details>
-        <summary>Описание</summary>
-        <p>{product.description}</p>
-        <small>Артикул продавца · {product.offer}</small>
-      </details>}
-      <div className="product-actions">
-        <Quantity product={product} cart={cart} />
-        <a href={href} target="_blank" rel="noreferrer" onClick={() => onOpen(href)}
-        aria-label={`Открыть на Ozon — ${title}`}>На Ozon <span aria-hidden="true">↗</span></a>
-      </div>
-    </article>
-  );
+    </dialog>
+  </article>;
+}
+
+export function productCards<T extends {sku: string; variant?: Product["variant"] | null}>(catalog: T[]) {
+  const groups = new Map<string, T[]>();
+  for (const product of catalog) {
+    const id = product.variant?.id ?? product.sku;
+    const variants: T[] = groups.get(id) ?? [];
+    variants.push(product);
+    groups.set(id, variants);
+  }
+  for (const variants of groups.values()) {
+    variants.sort((a, b) => (a.variant?.position ?? 0) - (b.variant?.position ?? 0));
+  }
+  return Array.from(groups);
 }
 
 export function useCatalog() {
@@ -164,8 +203,8 @@ export function ProductsSection({ onOpen, catalog, cart }: ProductActions & { ca
       <div className="product-grid">
         {!catalog && <p>Загружаем товары…</p>}
         {catalog?.length === 0 && <p>Сейчас нет товаров для показа.</p>}
-        {catalog?.map((product) => (
-          <ProductCard key={product.sku + product.photos.join()} product={product} onOpen={onOpen} cart={cart} />
+        {productCards(catalog ?? []).map(([id, variants]) => (
+          <ProductCard key={id} variants={variants} onOpen={onOpen} cart={cart} />
         ))}
       </div>
     </section>

@@ -32,6 +32,7 @@ const checkoutError: express.ErrorRequestHandler = (_error, _req, res, _next) =>
   res.status(400).json({error: "invalid"});
 };
 app.use("/checkout", checkoutError);
+app.use(["/admin/ozon/group", "/admin/ozon/order"], express.json({ limit: "128kb" }));
 app.use(express.json({ limit: "10kb" }));
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");

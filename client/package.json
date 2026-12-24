@@ -14,7 +14,8 @@
     "express": "^4.21.2",
     "leaflet": "^1.9.4",
     "react": "^19.1.1",
-    "react-dom": "^19.1.1"
+    "react-dom": "^19.1.1",
+    "sortablejs": "^1.15.7"
   },
   "devDependencies": {
     "@types/express": "^5.0.3",
@@ -22,6 +23,7 @@
     "@types/node": "^24.3.0",
     "@types/react": "^19.1.10",
     "@types/react-dom": "^19.1.7",
+    "@types/sortablejs": "^1.15.9",
     "@vitejs/plugin-react": "^5.0.2",
     "concurrently": "^9.2.1",
     "tsx": "^4.20.5",

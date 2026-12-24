@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { Express, RequestHandler, Response } from "express";
 import { pool } from "./storage.js";
 import { configured, downloadImage, readCatalog, sitePrice, SyncError, type Product } from "./ozon-api.js";
@@ -79,9 +79,19 @@ export function installOzon(app: Express, prepare: () => Promise<void>, auth: Re
     try {
       await prepare();
       if (!(await pool.query(history)).rows[0].updated) return void res.sendStatus(204);
-      const {rows} = await pool.query(`SELECT data - ARRAY['attributes','complexAttributes','id','stock','oldPrice'] AS product
-        FROM ozon_products WHERE active AND NOT hidden AND (data->>'price')::numeric > 0 ORDER BY id DESC`);
-      res.json(rows.map(row => row.product));
+      // Rank before filtering so hiding a variant never shifts its card on the storefront.
+      const {rows} = await pool.query(`WITH ranked AS (
+          SELECT data,variant,hidden,id,
+            first_value(display_order) OVER card AS rank,
+            first_value(id) OVER card AS anchor
+          FROM ozon_products WHERE active
+          WINDOW card AS (PARTITION BY coalesce(variant->>'id',id) ORDER BY display_order NULLS LAST,id DESC)
+        )
+        SELECT data - ARRAY['attributes','complexAttributes','id','stock','oldPrice'] AS product,variant
+        FROM ranked WHERE NOT hidden AND (data->>'price')::numeric > 0
+        ORDER BY rank NULLS LAST,anchor DESC,id DESC`);
+      res.json(rows.map(({product, variant}) => variant
+        ? {...product, variant, title: variant.title + " · " + variant.label} : product));
     } catch { unavailable(res); }
   });
 
@@ -100,10 +110,64 @@ export function installOzon(app: Express, prepare: () => Promise<void>, auth: Re
     try {
       const state = (await pool.query(history)).rows[0];
       const runs = (await pool.query("SELECT * FROM ozon_runs ORDER BY finished DESC LIMIT 20")).rows;
-      const products = (await pool.query(`SELECT id,hidden,data->>'sku' AS sku,data->>'offer' AS offer,
+      const products = (await pool.query(`SELECT id,hidden,variant,data->>'sku' AS sku,data->>'offer' AS offer,
         data->>'title' AS title,data->'price' AS price,data->'photos'->>0 AS photo
-        FROM ozon_products WHERE active ORDER BY id DESC`)).rows;
+        FROM ozon_products WHERE active ORDER BY display_order NULLS LAST, id DESC`)).rows;
       res.set("Cache-Control", "no-store").json({...state, configured: configured(), running, products, runs});
+    } catch { unavailable(res); }
+  });
+  app.post("/admin/ozon/order", async (req, res) => {
+    const {group = null, ids} = req.body ?? {};
+    if ((group !== null && (typeof group !== "string" || !/^[a-f0-9-]{36}$/.test(group))) ||
+        !Array.isArray(ids) || !ids.length || new Set(ids).size !== ids.length ||
+        ids.some(id => typeof id !== "string" || !/^(?:\d{1,19}|[a-f0-9-]{36})$/.test(id)))
+      return void res.sendStatus(400);
+    try {
+      // Only accept a permutation of the whole current list at the requested level.
+      const result = await pool.query(`WITH locked AS (
+          SELECT id, CASE WHEN $2::text IS NULL THEN coalesce(variant->>'id',id) ELSE id END AS item
+          FROM ozon_products WHERE active AND ($2 IS NULL OR variant->>'id'=$2)
+          ORDER BY id FOR UPDATE
+        ), requested AS (
+          SELECT item,(n-1)::integer AS pos FROM unnest($1::text[]) WITH ORDINALITY AS r(item,n)
+        ), valid AS (
+          SELECT count(DISTINCT item)=cardinality($1) AND bool_and(item=ANY($1)) AS ok FROM locked
+        )
+        UPDATE ozon_products p SET
+          display_order=CASE WHEN $2 IS NULL THEN r.pos ELSE p.display_order END,
+          variant=CASE WHEN $2 IS NULL THEN p.variant ELSE jsonb_set(p.variant,'{position}',to_jsonb(r.pos)) END
+        FROM locked l JOIN requested r ON l.item=r.item CROSS JOIN valid
+        WHERE valid.ok AND p.id=l.id`, [ids, group]);
+      res.sendStatus(result.rowCount ? 204 : 409);
+    } catch { unavailable(res); }
+  });
+  app.post("/admin/ozon/group", async (req, res) => {
+    const {group = null, title, members} = req.body ?? {};
+    if (group !== null && (typeof group !== "string" || !/^[a-f0-9-]{36}$/.test(group)))
+      return void res.sendStatus(400);
+    if (!Array.isArray(members) || (members.length < 2 && !(group && !members.length)) ||
+        typeof title !== "string" || title.length > 180 || (members.length && !title.trim()) ||
+        members.some(m => typeof m?.id !== "string" || !/^\d{1,19}$/.test(m.id) ||
+          typeof m.label !== "string" || m.label.length > 60 || !m.label.trim()) ||
+        new Set(members.map(m => m.id)).size !== members.length ||
+        new Set(members.map(m => m.label.trim().toLowerCase())).size !== members.length)
+      return void res.sendStatus(400);
+    // Each edit replaces the group ID. A stale editor cannot take another group's products.
+    const id = randomUUID();
+    const ids = members.map(m => m.id);
+    const variants = members.map((m, position) => ({id, title: title.trim(), label: m.label.trim(), position}));
+    try {
+      const result = await pool.query(`WITH locked AS (
+          SELECT id, active, variant FROM ozon_products
+          WHERE id=ANY($1::text[]) OR variant->>'id'=$2 ORDER BY id FOR UPDATE
+        ), allowed AS (
+          SELECT count(*) FILTER (WHERE active AND id=ANY($1)
+            AND (variant IS NULL OR variant->>'id'=$2)) = cardinality($1)
+            AND ($2 IS NULL OR bool_or(variant->>'id'=$2)) AS ok FROM locked
+        )
+        UPDATE ozon_products p SET variant=$3::jsonb -> (array_position($1,p.id)-1)
+        FROM locked,allowed WHERE allowed.ok AND p.id=locked.id`, [ids, group, JSON.stringify(variants)]);
+      res.sendStatus(result.rowCount ? 204 : 409);
     } catch { unavailable(res); }
   });
   app.post("/admin/ozon/sync", (req, res) => {

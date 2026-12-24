@@ -32,9 +32,10 @@ async function catalog(skus: string[]) {
     const file = new URL("../../client/src/products.json", import.meta.url);
     return JSON.parse(await readFile(file, "utf8")) as Product[];
   }
-  const result = await pool.query(`SELECT data FROM ozon_products WHERE active AND NOT hidden
+  const result = await pool.query(`SELECT data,variant FROM ozon_products WHERE active AND NOT hidden
     AND (data->>'price')::numeric > 0 AND data->>'sku'=ANY($1)`, [skus]);
-  return result.rows.map(row => row.data as Product);
+  return result.rows.map(({data, variant}) => variant
+    ? {...data, title: variant.title + " · " + variant.label} as Product : data as Product);
 }
 
 export function kopecks(price: number) {
