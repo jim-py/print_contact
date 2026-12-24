@@ -3,8 +3,10 @@ import { money } from "./Cart";
 import { services } from "./DeliveryPicker";
 
 type Order = {
+  test: boolean;
   number: string; created_at: string; total: string; status: "paid" | "canceled" | "awaiting_payment";
   details: {
+    discount?: {code: string; saving: number};
     items: {sku: string; title: string; quantity: number; price: number}[];
     contact: {name: string; phone: string; email: string; telegram: string; comment: string};
     delivery: {service: keyof typeof services; city: string; address: string; id: string; cost: number};
@@ -46,7 +48,7 @@ export default function AdminOrders({onUnauthorized}: {onUnauthorized: () => voi
 
   return <section className="admin-orders">
     <div className="admin-tools">
-      <h2>Заказы <small>Тестовый режим</small></h2>
+      <h2>Заказы</h2>
       <button disabled={deleting || (!orders && !error)} onClick={() => {
         setConfirm(undefined);
         setOrders(undefined);
@@ -55,7 +57,7 @@ export default function AdminOrders({onUnauthorized}: {onUnauthorized: () => voi
     </div>
     {error ? <p role="alert">Не удалось загрузить заказы</p> : !orders ? <p>Загрузка…</p> :
       !orders.length ? <p>Заказов пока нет</p> : orders.map(order => {
-        const {contact, delivery, items} = order.details;
+        const {contact, delivery, items, discount} = order.details;
         return <details key={order.number} className="admin-order" onToggle={e => {
           if (!e.currentTarget.open && confirm === order.number && !deleting) setConfirm(undefined);
         }}>
@@ -63,7 +65,7 @@ export default function AdminOrders({onUnauthorized}: {onUnauthorized: () => voi
             <span>№ {order.number}<time dateTime={order.created_at}>{new Date(order.created_at).toLocaleString("ru-RU", {
               dateStyle: "short", timeStyle: "short"
             })}</time></span>
-            <span className={"order-state " + order.status}>{status[order.status]}</span>
+            <span className={"order-state " + order.status}>{order.test && "Тест · "}{status[order.status]}</span>
             <strong>{money(Number(order.total))}</strong>
           </summary>
           <div className="order-info">
@@ -74,6 +76,7 @@ export default function AdminOrders({onUnauthorized}: {onUnauthorized: () => voi
               <span>{[services[delivery.service], delivery.city, delivery.address, delivery.id].filter(Boolean).join(" · ")}</span>
               <span>{money(delivery.cost)}</span>
             </div>
+            {discount && <div className="order-line"><span>{discount.code}</span><span>−{money(discount.saving)}</span></div>}
             <p>{[contact.name, contact.phone, contact.email, contact.telegram && "@" + contact.telegram].filter(Boolean).join(" · ")}</p>
             {contact.comment && <p className="shop-copy">{contact.comment}</p>}
             {confirm !== order.number ?

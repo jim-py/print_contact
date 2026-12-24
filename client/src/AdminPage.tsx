@@ -4,6 +4,7 @@ import AdminQrCodes from "./AdminQrCodes";
 import AdminVisits from "./AdminVisits";
 import AdminGalleries from "./AdminGalleries";
 import AdminOzon from "./AdminOzon";
+import AdminDiscounts from "./AdminDiscounts";
 import { AdminSeller } from "./Seller";
 
 type AuthMode = "setup" | "login";
@@ -31,7 +32,7 @@ async function submitAccessKey(key: string, signal?: AbortSignal) {
 
 export default function AdminPage({ accessKey }: { accessKey: string | null }) {
   const [status, setStatus] = useState<AdminStatus>("loading");
-  const [section, setSection] = useState<"visits" | "qr" | "photos" | "ozon" | "orders" | "seller">("visits");
+  const [section, setSection] = useState<"visits" | "qr" | "photos" | "ozon" | "orders" | "discounts" | "seller">("visits");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [createdUsername, setCreatedUsername] = useState("");
@@ -205,10 +206,12 @@ export default function AdminPage({ accessKey }: { accessKey: string | null }) {
               </button>
               <button type="button" aria-pressed={section === "ozon"} onClick={() => setSection("ozon")}>Ozon</button>
               <button type="button" aria-pressed={section === "orders"} onClick={() => setSection("orders")}>Заказы</button>
+              <button type="button" aria-pressed={section === "discounts"} onClick={() => setSection("discounts")}>Промокоды</button>
               <button type="button" aria-pressed={section === "seller"} onClick={() => setSection("seller")}>Реквизиты</button>
             </nav>
             {error && <p className="admin-error" role="alert">{error}</p>}
             {section === "orders" ? <AdminOrders onUnauthorized={onUnauthorized} /> :
+              section === "discounts" ? <AdminDiscounts onUnauthorized={onUnauthorized} /> :
               section === "seller" ? <AdminSeller onUnauthorized={onUnauthorized} /> :
               section === "ozon" ? <AdminOzon onUnauthorized={onUnauthorized} /> :
               section === "photos" ? <AdminGalleries onUnauthorized={onUnauthorized} /> : section === "visits"

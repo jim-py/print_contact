@@ -7,7 +7,9 @@ type Result = {
   items?: {sku: string; quantity: number}[];
 };
 const errors: Record<string, string> = {
-  configuration: "Тестовая оплата пока не настроена.",
+  configuration: "Оплата пока не настроена.",
+  discount: "Проверьте промокод и скидку.",
+  discount_size: "Скидка не подходит для этой суммы.",
   delivery: "Пункт изменился. Выберите доставку заново.",
   price: "Цена изменилась. Проверьте сумму в корзине.",
   stock: "Изменилось наличие товаров. Проверьте корзину.",
@@ -31,11 +33,12 @@ async function request(key: string, body?: object, fresh = false): Promise<Resul
   const result = await response?.json().catch(() => null);
   if (!response?.ok || !result) {
     if (pending()?.key === key && fresh &&
-      ["delivery", "invalid", "stock", "price", "configuration", "limit"].includes(result?.error))
+      ["delivery", "invalid", "stock", "price", "configuration", "limit", "discount", "discount_size"].includes(result?.error))
       saveCart(readCart(), null);
-    if (body && ["stock", "price", "delivery"].includes(result?.error)) {
+    if (body && ["stock", "price", "delivery", "discount", "discount_size"].includes(result?.error)) {
       sessionStorage.setItem("litera.review", errors[result.error]);
-      location.replace(result.error === "delivery" ? "/checkout/delivery" : "/cart");
+      location.replace(result.error.startsWith("discount") ? "/checkout/promo" :
+        result.error === "delivery" ? "/checkout/delivery" : "/cart");
     }
     throw new Error(errors[result?.error] ?? "Не удалось проверить оплату.");
   }

@@ -95,6 +95,13 @@ export async function initializeDatabase(legacyVisits: string) {
         status text NOT NULL DEFAULT 'creating',
         created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
       );
+      ALTER TABLE payment_attempts ADD COLUMN IF NOT EXISTS test_mode boolean NOT NULL DEFAULT true;
+      CREATE TABLE IF NOT EXISTS shop_discounts (
+        code text PRIMARY KEY, kind text NOT NULL CHECK (kind IN ('percent','fixed')),
+        amount integer NOT NULL CHECK (amount > 0 AND (kind <> 'percent' OR amount < 100)),
+        starts date, ends date, created_at timestamptz NOT NULL DEFAULT now(),
+        CHECK (ends >= starts)
+      );
       CREATE UNIQUE INDEX IF NOT EXISTS one_active_attempt ON payment_attempts(order_id)
         WHERE status <> 'canceled';
       CREATE INDEX IF NOT EXISTS order_attempts ON payment_attempts(order_id, created_at DESC);

@@ -9,7 +9,7 @@ import "./styles.css";
 
 const root = createRoot(document.getElementById("root")!);
 const page = publicPage(window.location.pathname);
-if (/^\/(cart|checkout(?:\/(delivery|contacts|payment|result))?)\/?$/.test(location.pathname)) {
+if (/^\/(cart|checkout(?:\/(delivery|promo|contacts|payment|result))?)\/?$/.test(location.pathname)) {
   root.render(<Checkout />);
 } else if (page) {
   root.render(<ShopPage page={page} />);

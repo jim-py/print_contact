@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { CheckoutError } from "./delivery.js";
 
 // Never interpolate provider messages, request data, URLs or exceptions into logs.
@@ -38,16 +39,32 @@ function rejection(body: unknown) {
   return {code, parameter, hint};
 }
 
-export function settings() {
-  const {YOOKASSA_SHOP_ID: shop = "", YOOKASSA_SECRET_KEY: key = "", APP_URL: origin = ""} = process.env;
+export function paymentMode(ip: string | undefined) {
+  const client = ip?.replace(/^::ffff:/i, "") ?? "";
+  const testIP = process.env.YOOKASSA_TEST_IP?.trim();
+  if (!testIP && process.env.NODE_ENV !== "production" && !process.env.YOOKASSA_LIVE_SECRET_KEY) return true;
+  if (!testIP || isIP(testIP) !== 4 || !isIP(client)) configuration("invalid_payment_ip");
+  if (client === testIP) return true;
+  // A local reverse proxy in place of the customer must not silently select live payments.
+  if (/^(?:127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|::1$|f[cd][0-9a-f]{2}:|fe80:)/i.test(client))
+    configuration("check_proxy_ip");
+  return false;
+}
+
+export function settings(test = true) {
+  const shop = (test ? process.env.YOOKASSA_SHOP_ID : process.env.YOOKASSA_LIVE_SHOP_ID) ?? "";
+  const key = (test ? process.env.YOOKASSA_SECRET_KEY : process.env.YOOKASSA_LIVE_SECRET_KEY) ?? "";
+  const origin = process.env.APP_URL ?? "";
   const url = URL.parse(origin);
   if (!/^[1-9]\d*$/.test(shop)) configuration("invalid_shop_id");
-  if (!/^test_\S+$/.test(key)) configuration("missing_or_invalid_test_key");
+  if (test && !/^test_\S+$/.test(key)) configuration("missing_or_invalid_test_key");
+  if (!test && (!/^live_\S+$/.test(key) || shop === process.env.YOOKASSA_SHOP_ID))
+    configuration("invalid_live_credentials");
   if (!url || url.username || url.password ||
     url.pathname !== "/" || url.search || url.hash ||
-    !(url.protocol === "https:" || (url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname))))
+    !(url.protocol === "https:" || (test && url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname))))
     configuration("invalid_app_url");
-  return {shop, key, origin: url.origin};
+  return {shop, key, origin: url.origin, test};
 }
 
 export function paymentBody(order: string, attempt: string, total: number, origin: string) {
@@ -60,6 +77,7 @@ export function paymentBody(order: string, attempt: string, total: number, origi
 }
 
 export type Attempt = {
+  test_mode: boolean;
   id: string; order_id: string; shop_id: string; payment_id: string | null;
   payload: ReturnType<typeof paymentBody>; status: string; created_at: Date;
 };
@@ -68,7 +86,7 @@ export const validPaymentId = (id: unknown): id is string =>
   typeof id === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(id);
 
 export async function exchange(attempt: Attempt, total: number, notificationId?: string) {
-  const {shop, key} = settings();
+  const {shop, key, test} = settings(attempt.test_mode);
   if (shop !== attempt.shop_id) configuration("shop_changed");
   const id = attempt.payment_id ?? notificationId;
   const operation = !id ? "create" : notificationId ? "webhook" : "status";
@@ -100,7 +118,7 @@ export async function exchange(attempt: Attempt, total: number, notificationId?:
   if (!response.ok) fail("api_rejected", rejection(p));
   if (!validPaymentId(p?.id)) fail("invalid_payment_id");
   if (id && p.id !== id) fail("payment_id_mismatch");
-  if (p.test !== true) fail("test_mode_not_confirmed");
+  if (p.test !== test) fail(test ? "test_mode_not_confirmed" : "live_mode_not_confirmed");
   if (p.metadata?.order_id !== attempt.order_id) fail("order_mismatch");
   if (p.metadata?.attempt_id !== attempt.id) fail("attempt_mismatch");
   if (p.amount?.currency !== "RUB") fail("currency_mismatch");

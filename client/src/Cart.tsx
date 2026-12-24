@@ -98,11 +98,22 @@ function CartIcon() {
 
 export function Quantity({product, cart}: {product: Product; cart: Cart}) {
   const count = cart.quantity(product);
+  const [draft, setDraft] = useState<string>();
   if (!count) return <button className="cart-add" type="button" aria-label={`В корзину — ${product.title}`}
     onClick={() => cart.change(product, 1)}>В корзину</button>;
   return <div className="cart-stepper" role="group" aria-label={product.title}>
     <button type="button" aria-label="Уменьшить количество" onClick={() => cart.change(product, -1)}>−</button>
-    <span aria-live="polite">{count}</span>
+    <input aria-label={"Количество — " + product.title} inputMode="numeric" autoComplete="off"
+      value={draft ?? count} onFocus={e => e.currentTarget.select()} onBlur={() => setDraft(undefined)}
+      onKeyDown={e => {
+        if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); }
+      }}
+      onChange={e => {
+        const text = e.target.value;
+        if (!/^\d{0,3}$/.test(text)) return;
+        setDraft(text);
+        if (Number(text) > 0) cart.change(product, Number(text) - count);
+      }} />
     <button type="button" aria-label="Увеличить количество" disabled={count >= 999}
       onClick={() => cart.change(product, 1)}>+</button>
   </div>;

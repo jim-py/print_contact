@@ -4,8 +4,9 @@ import { isDeepStrictEqual } from "node:util";
 import type { Express, Request, RequestHandler, Response } from "express";
 import type { PoolClient } from "pg";
 import { pool } from "./storage.js";
-import { CheckoutError, deliveryOptions, field, points, resolveDelivery } from "./delivery.js";
-import { exchange, paymentBody, settings, validPaymentId, type Attempt } from "./yookassa.js";
+import { CheckoutError, deliveryOptions, field, points, resolveDelivery, suggestAddress } from "./delivery.js";
+import { exchange, paymentBody, paymentMode, settings, validPaymentId, type Attempt } from "./yookassa.js";
+import { discountFor, installDiscounts } from "./discounts.js";
 
 function invalid(): never { throw new CheckoutError(400, "invalid"); }
 
@@ -61,11 +62,14 @@ async function quote(input: Request["body"]) {
     return {sku, quantity, title: product.title, offer: product.offer ?? "", price};
   });
   const delivery = await resolveDelivery(input.delivery ?? {});
-  const total = subtotal + delivery.cost;
+  const gross = subtotal + delivery.cost;
+  const discount = input.code ? await discountFor(input.code, gross) : null;
+  const total = gross - (discount?.saving ?? 0);
+  if (discount && input.expectedDiscount !== discount.saving) throw new CheckoutError(409, "discount");
   if (!Number.isSafeInteger(total)) invalid();
   if (total !== input.expectedTotal || items.some((item, i) => item.price !== input.items[i].expectedPrice))
     throw new CheckoutError(409, "price");
-  return {details: {contact, delivery, items}, subtotal, total};
+  return {details: {contact, delivery, items, ...(discount && {discount})}, subtotal, total};
 }
 
 type Order = {
@@ -100,18 +104,19 @@ async function latest(db: PoolClient, order: string) {
 // Commit the exact request and its key before any external side effect.
 async function reserve(req: Request) {
   const hash = owner(req);
-  const config = settings();
+  const config = settings(paymentMode(req.ip));
   const {details, subtotal, total} = await quote(req.body);
   return transaction(async db => {
     await db.query("INSERT INTO shop_orders(id,owner_hash,details,subtotal,total) VALUES ($1,$2,$3,$4,$5) ON CONFLICT(owner_hash) DO NOTHING",
       [randomUUID(), hash, details, subtotal, total]);
     const order = (await db.query<Order>("SELECT * FROM shop_orders WHERE owner_hash=$1 FOR UPDATE", [hash])).rows[0];
     const previous = await latest(db, order.id);
+    if (previous && previous.test_mode !== config.test) throw new CheckoutError(409, "changed");
     if (!isDeepStrictEqual(details, order.details)) throw new CheckoutError(409, "changed");
     if (previous && (previous.status !== "canceled" || previous.id !== req.body.retry)) return order.id;
     const id = randomUUID();
-    await db.query("INSERT INTO payment_attempts(id,order_id,shop_id,payload) VALUES ($1,$2,$3,$4)",
-      [id, order.id, config.shop, paymentBody(order.id, id, total, config.origin)]);
+    await db.query("INSERT INTO payment_attempts(id,order_id,shop_id,payload,test_mode) VALUES ($1,$2,$3,$4,$5)",
+      [id, order.id, config.shop, paymentBody(order.id, id, total, config.origin), config.test]);
     await db.query("UPDATE shop_orders SET status='awaiting_payment',updated_at=now() WHERE id=$1", [order.id]);
     return order.id;
   });
@@ -163,6 +168,10 @@ export function installCheckout(app: Express, prepare: () => Promise<void>, auth
       });
     };
   }
+  installDiscounts(app, auth, throttle(25), handle);
+  app.post("/checkout/address", throttle(80), handle(async (req, res) => {
+    res.json(await suggestAddress(req.body?.query));
+  }));
   app.get("/checkout/delivery", handle(async (_req, res) => { res.json(await deliveryOptions()); }));
   app.get("/checkout/points", throttle(40), handle(async (req, res) => {
     res.json(await points(req.query.service, req.query.city));
@@ -188,7 +197,9 @@ export function installCheckout(app: Express, prepare: () => Promise<void>, auth
     res.sendStatus(200);
   }));
   app.get("/admin/orders", auth, handle(async (_req, res) => {
-    res.json((await pool.query(`SELECT number,created_at,status,total,details FROM shop_orders
+    res.json((await pool.query(`SELECT number,created_at,status,total,details,
+      (SELECT test_mode FROM payment_attempts WHERE order_id=shop_orders.id ORDER BY created_at DESC LIMIT 1) AS test
+      FROM shop_orders
       WHERE deleted_at IS NULL ORDER BY number DESC LIMIT 100`)).rows);
   }));
   app.delete("/admin/orders/:number", auth, handle(async (req, res) => {

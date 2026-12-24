@@ -86,7 +86,7 @@ export async function deliveryOptions() {
 }
 
 async function request(url: string, init: RequestInit) {
-  const response = await fetch(url, {...init, redirect: "error", signal: AbortSignal.timeout(7000)});
+  const response = await fetch(url, {...init, redirect: "error", signal: init.signal ?? AbortSignal.timeout(7000)});
   if (!response.ok) throw new Error();
   return response.json();
 }
@@ -163,11 +163,35 @@ export async function points(service: unknown, city: unknown) {
   });
 }
 
+export async function suggestAddress(value: unknown) {
+  const query = field(value, 300);
+  if (query.length < 2) return [];
+  const key = process.env.DADATA_API_KEY?.trim();
+  if (key) {
+    try {
+      const {suggestions} = await request("https://suggestions.dadata.ru/suggestions/api/4_1/rs/suggest/address", {
+        method: "POST", headers: {"Content-Type": "application/json", Accept: "application/json", Authorization: "Token " + key},
+        body: JSON.stringify({query, count: 6, locations: [{country_iso_code: "RU"}], to_bound: {value: "house"}}),
+        signal: AbortSignal.timeout(3000)
+      });
+      return suggestions.map((s: {value: string; data: {house?: string}}) =>
+        ({address: field(s.value, 300), complete: !!s.data.house}));
+    } catch { /* City suggestions and manual entry stay available. */ }
+  }
+  const term = query.toLowerCase().replaceAll("ё", "е");
+  return locations.filter(l => l.city.toLowerCase().replaceAll("ё", "е").startsWith(term))
+    .slice(0, 6).map(l => ({address: l.city, complete: false}));
+}
+
 export async function resolveDelivery(input: Record<string, unknown>) {
   const {service, city, id} = input;
   if (service === "pickup" && !city && !id) {
     const address = await pickup();
     if (address && input.address === address) return {service, city: "", id: "", address, cost: 0};
+  } else if ((service === "ozon" || service === "cdek" || service === "yandex") && !city && !id) {
+    const address = field(input.address, 300);
+    if (address.length >= 5 && /[а-яёa-z]/i.test(address) && /\d/.test(address))
+      return {service, city: "", id: "", address, cost: 50000};
   } else if (typeof service === "string" && typeof city === "string" && typeof id === "string") {
     const point = (await points(service, city)).find(p => p.id === id);
     if (point && input.address === point.address) return {service, city, id, address: point.address, cost: 50000};
